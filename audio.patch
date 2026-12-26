@@ -1,0 +1,346 @@
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/ExtraRx.java b/app/src/main/java/com/rocketgod/mayhem/core/ExtraRx.java
+new file mode 100644
+index 0000000..9918605
+--- /dev/null
++++ b/app/src/main/java/com/rocketgod/mayhem/core/ExtraRx.java
+@@ -0,0 +1,104 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.rocketgod.mayhem.core;
++
++/** One instance per DSP worker. Input is channelized complex baseband. */
++public final class ExtraRx {
++    public enum Kind {
++        CW(220, "CW · Morse tone · 440 Hz channel"),
++        CWR(220, "CWR · Reverse pitch direction · 440 Hz channel"),
++        SAM(5000, "Synchronous AM · Fine-tune close to the carrier"),
++        DSB(3200, "Double sideband · Suppressed carrier · Center carefully"),
++        AMN(2600, "Narrow AM · 5.2 kHz channel"),
++        PM(5500, "Phase modulation · Center on the carrier"),
++        FMN(4000, "Very narrow FM · ±1.25 kHz deviation"),
++        AMW(9000, "Wide AM · 18 kHz channel"),
++        ASK(6000, "ASK / OOK · Listen to amplitude changes"),
++        FSK(6000, "FSK · Listen to frequency shifts");
++        public final int cutHz;
++        public final String description;
++        Kind(int cutHz, String description) {
++            this.cutHz = cutHz;
++            this.description = description;
++        }
++    }
++
++    /** Two seconds of synthetic channel samples. Never connects to USB. */
++    public static short[] preview(Kind k, int pitch) {
++        final int rate = 48000;
++        ExtraRx rx = new ExtraRx(k, rate, pitch);
++        short[] out = new short[2*rate];
++        boolean keyed = k == Kind.CW || k == Kind.CWR;
++        double a = 0, b = 0;
++        for (int n=0; n<out.length; n++) {
++            double t = n/(double)rate;
++            double f = t < 1 ? 440 : 660;
++            double signal = Math.sin(2*Math.PI*f*t);
++            double target = keyed ? ((n/6000)%3==2 ? 0 : 24) : k==Kind.DSB ? 22*signal : 24+12*signal;
++            if (k == Kind.ASK) target = signal > 0 ? 24 : 0;
++            if (k == Kind.PM || k == Kind.FMN || k == Kind.FSK) target = 24;
++            a += (keyed ? 0.01 : 1)*(target-a);
++            b += 2*Math.PI*(keyed ? 80 : 15)/rate;
++            if (k == Kind.FMN) b += 2*Math.PI*1250*signal/rate;
++            if (k == Kind.FSK) b += 2*Math.PI*(signal > 0 ? 1500 : -1500)/rate;
++            double theta = b + (k == Kind.PM ? 0.7*signal : 0);
++            double v = rx.next((float)(a*Math.cos(theta)), (float)(a*Math.sin(theta)));
++            double fade = Math.min(1, Math.min(n, out.length-1-n)/1200.0);
++            out[n] = (short)(fade*Math.max(-5000, Math.min(5000, v))*0.55);
++        }
++        return out;
++    }
++    private final Kind kind;
++    private final double step, smoothing, alpha, beta, limit;
++    private double prevI, prevQ;
++    private final double hzScale;
++    private double phase, speed, dc, level;
++    public ExtraRx(Kind kind, int rate, int pitch) {
++        this.kind = kind;
++        double rad = 2 * Math.PI / rate;
++        hzScale = 1 / rad;
++        step = rad * pitch * (kind == Kind.CWR ? -1 : 1);
++        smoothing = 1 - Math.exp(-rad * 16);
++        double loop = rad * 35;
++        alpha = 1.414 * loop;
++        beta = loop * loop;
++        limit = rad * 200;
++    }
++    // Returns PCM in signed 16-bit units. Output clipping stays in the shared audio path.
++    public float next(float i, float q) {
++        double y;
++        if (kind == Kind.CW || kind == Kind.CWR) {
++            y = i * Math.cos(phase) - q * Math.sin(phase);
++            phase += step;
++        } else if (kind == Kind.FMN || kind == Kind.FSK) {
++            // Successive IQ phase changes give instantaneous frequency.
++            y = Math.atan2(q*prevI - i*prevQ, i*prevI + q*prevQ) * hzScale * 0.01;
++            prevI = i;
++            prevQ = q;
++            if (i*i + q*q < 1e-8) y = 0;
++        } else if (kind == Kind.AMN || kind == Kind.AMW || kind == Kind.ASK) {
++            y = Math.sqrt(i*i + q*q);
++        } else {
++            double c = Math.cos(phase), s = Math.sin(phase);
++            y = i*c + q*s;
++            double quad = q*c - i*s;
++            // Costas phase detector removes sign reversals for suppressed carriers.
++            double err = Math.atan2(quad, y);
++            if (kind == Kind.PM) y = 20 * err;
++            if (kind == Kind.DSB) {
++                if (err > Math.PI/2) err -= Math.PI;
++                if (err < -Math.PI/2) err += Math.PI;
++            }
++            if (i*i + q*q > 1e-8) {
++                speed = Math.max(-limit, Math.min(limit, speed + beta*err));
++                phase += alpha*err;
++            }
++            phase += speed;
++        }
++        if (phase > Math.PI) phase -= 2*Math.PI;
++        if (phase < -Math.PI) phase += 2*Math.PI;
++        dc += smoothing*(y-dc);
++        double ac = y-dc;
++        level += smoothing*(Math.abs(ac)-level);
++        return (float)(ac * Math.min(500, 3600 / Math.max(level, 0.001)));
++    }
++}
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt b/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt
+index cb2a935..b963a88 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt
+@@ -72,6 +72,16 @@ object SdrEngine {
+     val active: StateFlow<Boolean> = _active.asStateFlow()
+     private val _freqHz = MutableStateFlow(92_300_000L)
+     val freqHz: StateFlow<Long> = _freqHz.asStateFlow()
++    private val _extra = MutableStateFlow<ExtraRx.Kind?>(null)
++    val extra = _extra.asStateFlow()
++    private val _pitch = MutableStateFlow(700)
++    val pitch = _pitch.asStateFlow()
++    fun setPitch(hz: Int) { _pitch.value = hz.coerceIn(400, 1000) }
++    // Keep the host AM channel for tuning. Additional DSP runs only in plain Audio.
++    fun selectExtra(kind: ExtraRx.Kind) {
++        setMode(Mode.AM)
++        _extra.value = kind
++    }
+     private val _mode = MutableStateFlow(Mode.WFM)
+     val mode: StateFlow<Mode> = _mode.asStateFlow()
+     private val _rateHz = MutableStateFlow(IQ_RATE)
+@@ -839,6 +849,7 @@ object SdrEngine {
+         processor = null
+         holdDemod = false
+         _offsetHz.value = 0
++        _extra.value = null
+         _mode.value = mode
+         _rateHz.value = clampRate(rateHz)
+         // Before the user has touched gain, no app starts below 32 on either stage; the front-end amp follows the
+@@ -943,6 +954,7 @@ object SdrEngine {
+         val rate = widest.firstOrNull { it >= want } ?: widest.lastOrNull() ?: RX_RATE
+         val ch = channelHz(); val mid = (lo + hi) / 2
+         _offsetHz.value = 0
++        _extra.value = null
+         _mode.value = mode
+         setRate(rate)
+         tuneLo(mid)
+@@ -1095,6 +1107,7 @@ object SdrEngine {
+ 
+     /** Audio mode switch (Audio app). */
+     fun setMode(m: Mode, silent: Boolean = false) {
++        _extra.value = null
+         _mode.value = m
+         if (!silent && processor == null && m != Mode.NONE) setDial(channelHz(), m)
+     }
+@@ -1146,6 +1159,11 @@ object SdrEngine {
+         var lastSpec = 0L; var lastDiag = 0L
+         var audioPeak = 0
+         var prevMode: Mode? = null
++        var extended: ExtraRx? = null
++        var lastKind: ExtraRx.Kind? = null
++        var lastPitch = 0
++        var lastChannel = -1L
++        var lastFs = 0
+         var lastProc: IqProcessor? = null; var lastProcRate = 0
+         var chPow = 0.0; var chN = 0                     // channel power for the squelch
+         var lastVol = -1f
+@@ -1286,7 +1304,11 @@ object SdrEngine {
+                         runCatching { p.reset(rate) }.onFailure { Diag.log("processor reset failed: ${it.message}") }
+                         lastProc = p; lastProcRate = rate
+                     } else if (p == null) lastProc = null
+-                    if (m != prevMode) {
++                    val kind = if (m == Mode.AM && p == null) _extra.value else null
++                    if (m != prevMode || kind != lastKind) {
++                        lastKind = kind
++                        extended = null
++                        bqKey = 0
+                         prevI = 0f; prevQ = 0f; deemph = 0f; amDc = 0f; wph = 0.0
+                         lpI1 = 0f; lpI2 = 0f; lpQ1 = 0f; lpQ2 = 0f
+                         decAcc = 0f; decCnt = 0; s1I = 0f; s1Q = 0f; s1n = 0; audioLen = 0; chanDec = null; rsN = 0; audioRs = null
+@@ -1470,9 +1492,21 @@ object SdrEngine {
+                         else if (audioRs == null || audioRsRate != plan.audioRate) { audioRs = AudioRateConverter(plan.audioRate); audioRsRate = plan.audioRate; rsN = 0 }
+                         val ars = audioRs
+                         val wantFm = p != null && p.wantsFm
++                        if (kind != null) {
++                            val dial = channelHz()
++                            val pitchHz = _pitch.value
++                            if (extended == null || lastChannel != dial || lastFs != interRate || lastPitch != pitchHz) {
++                                extended = ExtraRx(kind, interRate, pitchHz)
++                                lastChannel = dial
++                                lastFs = interRate
++                                lastPitch = pitchHz
++                                bqKey = 0
++                            }
++                        }
++                        val receiver = extended
+                         val filtered = m == Mode.NFM || m == Mode.AM
+                         if (filtered) {
+-                            val cut = when { (p?.fmChannelHz ?: 0) > 0 -> p!!.fmChannelHz; m == Mode.AM -> 5_000; else -> 6_500 }
++                            val cut = when { (p?.fmChannelHz ?: 0) > 0 -> p!!.fmChannelHz; kind != null -> kind.cutHz; m == Mode.AM -> 5_000; else -> 6_500 }
+                             val key = cut.toLong() * 100_000_000L + interRate
+                             if (key != bqKey) {
+                                 bqKey = key; bz.fill(0f)
+@@ -1536,7 +1570,7 @@ object SdrEngine {
+                                     ci = oi; cq = oq
+                                 }
+                                 chPow += (ci * ci + cq * cq).toDouble(); chN++
+-                                val s: Float = when (m) {
++                                val s: Float = if (receiver != null) receiver.next(ci, cq) else when (m) {
+                                     // AM: the envelope over its own carrier level, so the audio follows the modulation depth, not the signal strength
+                                     Mode.AM -> { val env = sqrt(ci * ci + cq * cq); amDc += 0.001f * (env - amDc); if (amDc > 1e-3f) (env - amDc) / amDc else 0f }
+                                     Mode.USB, Mode.LSB -> {
+@@ -1574,7 +1608,7 @@ object SdrEngine {
+                                     when (m) {
+                                         Mode.WFM -> { deemph += 0.28f * (v - deemph); v = deemph * 9000f }   // 75µs de-emphasis + gain
+                                         Mode.NFM -> v *= 16000f
+-                                        Mode.AM -> v *= 10000f
++                                        Mode.AM -> { if (receiver == null) v *= 10000f }
+                                         Mode.USB, Mode.LSB -> v *= 150f
+                                         else -> {}
+                                     }
+diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt b/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt
+index 1d6ab52..96183a5 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt
+@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
++import com.rocketgod.mayhem.core.ExtraRx
+ import com.rocketgod.mayhem.core.Bookmarks
+ import com.rocketgod.mayhem.core.Radio
+ import com.rocketgod.mayhem.core.Scanner
+@@ -81,6 +82,8 @@ fun AudioScreen(accent: Color) {
+     val offset by SdrEngine.offsetHz.collectAsState()
+     val freq = lo + offset
+     val mode by SdrEngine.mode.collectAsState()
++    val extra by SdrEngine.extra.collectAsState()
++    val pitch by SdrEngine.pitch.collectAsState()
+     val squelch by SdrEngine.squelchDb.collectAsState()
+     val bookmarks by Bookmarks.list.collectAsState()
+     val scanning by Scanner.active.collectAsState()
+@@ -110,7 +113,19 @@ fun AudioScreen(accent: Color) {
+     val controls: @Composable (Modifier) -> Unit = { m ->
+         ScrollColumn(m) {
+             Column(Modifier.fillMaxWidth().padding(top = d.dp(6f), bottom = d.dp(2f)), verticalArrangement = Arrangement.spacedBy(d.dp(6f))) {
+-                SegBar(MODES.map { it.name }, MODES.indexOf(mode), accent) { SdrEngine.setMode(MODES[it]) }
++                SegBar(MODES.map { it.name }, if (extra == null) MODES.indexOf(mode) else -1, accent) { SdrEngine.setMode(MODES[it]) }
++                val kinds = ExtraRx.Kind.values().take(5)
++                SegBar(kinds.map { it.name }, kinds.indexOfFirst { it == extra }, accent) { SdrEngine.selectExtra(kinds[it]) }
++                val more = ExtraRx.Kind.values().drop(5)
++                SegBar(more.map { it.name }, more.indexOfFirst { it == extra }, accent) { SdrEngine.selectExtra(more[it]) }
++                extra?.let { rx ->
++                    Text(rx.description, color = accent, fontSize = d.sp(12f))
++                    if (rx == ExtraRx.Kind.CW || rx == ExtraRx.Kind.CWR) {
++                        val tones = listOf(500, 600, 700, 800, 900)
++                        SegBar(tones.map { "$it Hz" }, tones.indexOf(pitch), accent) { SdrEngine.setPitch(tones[it]) }
++                    }
++                    RxPreview(rx, pitch, accent)
++                }
+                 val lit = bandAt(freq)
+                 TileRow(LISTEN_BANDS.map { Tile(it.name, "%d–%d".format(it.lo / 1_000_000, it.hi / 1_000_000), it == lit) }, accent) { i ->
+                     val b = LISTEN_BANDS[i]; SdrEngine.setMode(b.mode); SdrEngine.tune(b.centre)
+@@ -176,10 +191,10 @@ private const val METER_DB = 40f
+  * against the median bin of the whole span. The squelch's own floor slowly rises to meet a carrier that stays up,
+  * so it can't drive a meter; the spectrum's median doesn't.
+  */
+-private fun channelOverNoise(spec: FloatArray, rate: Int, offset: Int, mode: SdrEngine.Mode): Float {
++private fun channelOverNoise(spec: FloatArray, rate: Int, offset: Int, mode: SdrEngine.Mode, extra: ExtraRx.Kind?): Float {
+     val n = spec.size
+     if (n < 16 || rate <= 0) return 0f
+-    val (a, b) = when (mode) {
++    val (a, b) = if (extra != null) -extra.cutHz to extra.cutHz else when (mode) {
+         SdrEngine.Mode.WFM -> -100_000 to 100_000; SdrEngine.Mode.NFM -> -6_250 to 6_250; SdrEngine.Mode.AM -> -5_000 to 5_000
+         SdrEngine.Mode.USB -> 0 to 3_000; SdrEngine.Mode.LSB -> -3_000 to 0; SdrEngine.Mode.NONE -> return 0f
+     }
+@@ -217,12 +232,13 @@ private fun TunerFace(accent: Color, freq: Long, mode: SdrEngine.Mode, rdsTitle:
+     val spec by SdrEngine.spectrum.collectAsState()
+     val rate by SdrEngine.rateHz.collectAsState()
+     val offset by SdrEngine.offsetHz.collectAsState()
+-    val channelDb = remember(spec, rate, offset, mode) { channelOverNoise(spec, rate, offset, mode) }
++    val extra by SdrEngine.extra.collectAsState()
++    val channelDb = remember(spec, rate, offset, mode, extra) { channelOverNoise(spec, rate, offset, mode, extra) }
+     val squelch by SdrEngine.squelchDb.collectAsState()
+     val sqOpen by SdrEngine.squelchOpen.collectAsState()
+     val scanning by Scanner.active.collectAsState()
+     val preview = Tuning.previewHz
+-    FreqCard(accent, tag = mode.name, title = if (preview != null) bandTitle(preview) else rdsTitle ?: bandTitle(freq), freq = freq,
++    FreqCard(accent, tag = extra?.name ?: mode.name, title = if (preview != null) bandTitle(preview) else rdsTitle ?: bandTitle(freq), freq = freq,
+         meter = channelDb / METER_DB, tick = if (squelch > 0) squelch / METER_DB else null,
+         left = "+%.0f dB over the noise".format(channelDb), right = if (squelch > 0) "SQL $squelch dB" else "SQL OFF",
+         lamp = { SquelchLamp(squelch, sqOpen, scanning) })
+diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/RxPreview.kt b/app/src/main/java/com/rocketgod/mayhem/ui/RxPreview.kt
+new file mode 100644
+index 0000000..0ee5680
+--- /dev/null
++++ b/app/src/main/java/com/rocketgod/mayhem/ui/RxPreview.kt
+@@ -0,0 +1,48 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.rocketgod.mayhem.ui
++
++import android.media.AudioFormat
++import android.media.AudioTrack
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.*
++import androidx.compose.ui.graphics.Color
++import com.rocketgod.mayhem.core.ExtraRx
++import kotlinx.coroutines.*
++
++@Composable
++internal fun RxPreview(kind: ExtraRx.Kind, pitch: Int, accent: Color) {
++    var playing by remember(kind, pitch) { mutableStateOf(false) }
++    var failed by remember(kind, pitch) { mutableStateOf(false) }
++    TextButton(onClick = { failed = false; playing = !playing }) {
++        Text(when {
++            playing -> "Stop preview"
++            failed -> "Audio unavailable · Retry"
++            else -> "Play synthetic signal · 2 s"
++        }, color = accent)
++    }
++    if (playing) LaunchedEffect(kind, pitch) {
++        try {
++            withContext(Dispatchers.Default) {
++                val pcm = ExtraRx.preview(kind, pitch)
++                ensureActive()
++                val track = AudioTrack.Builder()
++                    .setAudioFormat(AudioFormat.Builder().setSampleRate(48000)
++                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
++                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
++                    .setTransferMode(AudioTrack.MODE_STATIC)
++                    .setBufferSizeInBytes(pcm.size * 2).build()
++                try {
++                    check(track.write(pcm, 0, pcm.size) == pcm.size)
++                    ensureActive()
++                    track.play()
++                    delay(2100)
++                } finally { track.release() }
++            }
++        } catch (e: CancellationException) {
++            throw e
++        } catch (_: RuntimeException) {
++            failed = true
++        } finally { playing = false }
++    }
++}
