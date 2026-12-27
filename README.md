@@ -1,4 +1,6 @@
-# Mayhem RX 0.8 • Android Audio extension
+# Mayhem RX 0.9 • Android Audio extension
+
+**Pager 0.9** — Tap a message in either receiver to read, select or copy it while new pages arrive. PARTIAL means reception was incomplete. Question marks can indicate damaged characters. FLEX waits from the latest fragment and retains readable portions. POCSAG preserves alignment across missing words and supports longer pages. The build applies pager.patch and adds PagerText.java. PagerCheck.java exercises synthetic character recovery.
  
 [Full coverage checklist](COVERAGE.md) • [HackRF field guide](RECEIVER-GUIDE.md) • [Optional local WSJT-X helper](desktop/README.md)
  

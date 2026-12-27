@@ -1,0 +1,266 @@
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/apps/FlexDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/apps/FlexDecoder.kt
+index b1f72ff..8df0691 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/core/apps/FlexDecoder.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/core/apps/FlexDecoder.kt
+@@ -437,7 +437,8 @@ class PagerDecoder(private val log: PacketLog) : IqProcessor {
+                 com.rocketgod.mayhem.core.pager.PageKind.ALPHA -> "ALPHA: ${p.text}"
+                 else -> "NUM: ${p.text}"
+             }
+-            log.add("RIC %07d F%d %4sbps %s".format(p.capcode, func, p.rate, body))
++            val status = if (p.errors > 0) "PARTIAL " else ""
++            log.add("RIC %07d F%d %4sbps %s%s".format(p.capcode, func, p.rate, status, body))
+         }
+         override fun onSync(protocol: String, rate: String) {}
+     }
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
+index 6baf65e..459188d 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
+@@ -255,7 +255,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+     private fun groups(d: Int) = (d and 0xFF) + ((d ushr 8) and 0xFF) + ((d ushr 16) and 0x1F)
+ 
+     /** A page arriving in fragments, matched by capcode, type and message number N (Section 3.10.1.3). */
+-    private class Stream(val cap: Long, val kind: PageKind, val n: Int, val at: Double, val rate: String, val where: String) {
++    private class Stream(val cap: Long, val kind: PageKind, val n: Int, var at: Double, val rate: String, val where: String) {
+         val text = StringBuilder()
+         var errors = 0; var words = 0; var lostWords = 0; var expectF = 0
+     }
+@@ -327,7 +327,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+         if (!known || (first && more == 0)) {
+             // the whole page in one piece; with its header lost, its fragment and number are unknown, so it is partial
+             val errors = if (known) lostWords else maxOf(1, lostWords)
+-            emit(cap, kind, if (lostWords * 2 > len) "" else text.trimEnd(), where, errors, if (known) "$type/$n" else "", repeat)
++            emit(cap, kind, if (lostWords == len) "" else text.replace("\r\n", "\n").replace('\r', '\n').trimEnd(), where, errors, if (known) "$type/$n" else "", repeat)
+             return
+         }
+         val key = "$cap/$type/$n"
+@@ -341,6 +341,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+         val s = streams[key] ?: Stream(cap, kind, n, heardS, rateLabel(), where).also { it.text.append(GAP); it.errors = 1; it.expectF = frag; streams[key] = it }
+         if (frag != s.expectF) { s.text.append(GAP); s.errors++ }
+         s.text.append(text); s.errors += lostWords; s.words += len; s.lostWords += lostWords
++        s.at = heardS
+         s.expectF = (frag + 1) % 3
+         if (more == 0) { streams.remove(key); finish(s, "", complete = true) }
+     }
+@@ -348,7 +349,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+     /** Send a fragmented page: whole when its last piece came, unfinished (marked [CUT]) when the hold ran out. */
+     private fun finish(s: Stream, tail: String, complete: Boolean) {
+         val errors = s.errors + (if (!complete) 1 else 0)
+-        val text = if (s.lostWords * 2 > s.words) "" else s.text.toString().trimEnd() + tail
++        val text = if (s.lostWords == s.words) "" else s.text.toString().replace("\r\n", "\n").replace('\r', '\n').trimEnd() + tail
+         sink.onPage(PagerPage("FLEX", s.rate, s.cap, s.kind, text, s.where, errors, "", 0))
+     }
+ 
+@@ -360,7 +361,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+         while (end >= 0 && (chars[end] == 0x03 || chars[end] == 0x00)) end--
+         for (k in 0..end) {
+             val c = chars[k]
+-            sb.append(when { c == LOST -> '?'; c == 0x03 || c == 0x00 -> '?'; c >= 0x20 || c == 0x0A || c == 0x0D -> c.toChar(); else -> '?' })
++            sb.append(when { c == LOST -> '?'; c == 0x03 || c == 0x00 -> '?'; c in 0x20..0x7E || c == 0x0A || c == 0x0D -> c.toChar(); else -> '?' })
+         }
+         return sb.toString()
+     }
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
+index ca4df6e..f653da6 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
+@@ -22,7 +22,7 @@ class PocsagDecoder(private val sink: PagerSink, fs: Double) {
+         private var cw = 0
+         private var address = -1L
+         private var func = 0
+-        private val chunks = IntArray(MAX_CHUNKS)
++        private var chunks = IntArray(400)
+         private var nChunks = 0
+         private var errs = 0
+         private var badRun = 0
+@@ -60,7 +60,7 @@ class PocsagDecoder(private val sink: PagerSink, fs: Double) {
+             val c = PagerBch.correct(w)
+             if (c == null) {
+                 if (address >= 0) {
+-                    addChunk((w ushr 11) and 0xFFFFF); errs++
++                    addChunk(-1); errs++
+                     if (++badRun >= 4) flush()
+                 }
+                 return
+@@ -77,7 +77,11 @@ class PocsagDecoder(private val sink: PagerSink, fs: Double) {
+             }
+         }
+ 
+-        private fun addChunk(v: Int) { if (nChunks < MAX_CHUNKS) chunks[nChunks++] = v }
++        private fun addChunk(v: Int) {
++            if (nChunks == MAX_CHUNKS) { errs++; flush(); return }
++            if (nChunks == chunks.size) chunks = chunks.copyOf(minOf(MAX_CHUNKS, chunks.size * 2))
++            chunks[nChunks++] = v
++        }
+ 
+         private fun flush() {
+             if (address < 0) return
+@@ -90,53 +94,24 @@ class PocsagDecoder(private val sink: PagerSink, fs: Double) {
+             if (nChunks > 0 && errs * 2 > nChunks + 1) return null   // mostly unreadable: not worth showing
+             val where = "func $func"
+             if (nChunks == 0) return PagerPage("POCSAG", baud.toString(), address, PageKind.TONE, "", where)
+-            val num = numeric()
+-            val alpha = alpha()
++            val num = PagerText.read(chunks, nChunks, true)
++            val alpha = PagerText.read(chunks, nChunks, false)
+             val kind = when (func) {
+                 0 -> PageKind.NUMERIC
+                 3 -> PageKind.ALPHA
+-                else -> if (alpha.length >= 2 && looksLikeText(alpha)) PageKind.ALPHA else PageKind.NUMERIC
++                else -> if (alpha.length >= 2 && looksLikeText(alpha.replace("?", ""))) PageKind.ALPHA else PageKind.NUMERIC
+             }
+             return PagerPage("POCSAG", baud.toString(), address, kind, if (kind == PageKind.ALPHA) alpha else num, where, errs)
+         }
+ 
+-        /** The message bits in air order. */
+-        private fun bit(i: Int): Int = (chunks[i / 20] ushr (19 - i % 20)) and 1
+-
+-        private fun numeric(): String {
+-            val sb = StringBuilder()
+-            var i = 0
+-            while (i + 4 <= nChunks * 20) {
+-                var d = 0
+-                for (k in 0 until 4) d = d or (bit(i + k) shl k)   // first bit is the digit's low bit
+-                sb.append(NUMERIC[d]); i += 4
+-            }
+-            return sb.toString().trimEnd()
+-        }
+-
+-        private fun alpha(): String {
+-            val sb = StringBuilder()
+-            var i = 0
+-            while (i + 7 <= nChunks * 20) {
+-                var c = 0
+-                for (k in 0 until 7) c = c or (bit(i + k) shl k)
+-                i += 7
+-                when {
+-                    c == 0x00 || c == 0x03 || c == 0x04 || c == 0x17 -> break   // end of text / padding
+-                    c == 0x0A || c == 0x0D -> sb.append('\n')
+-                    c >= 0x20 -> sb.append(c.toChar())
+-                }
+-            }
+-            return sb.toString().trim()
+-        }
+     }
+ 
+     companion object {
+         const val SYNC = 0x7CD215D8
+         const val IDLE = 0x7A89C197
+         private const val HUNT = 0; private const val BATCH = 1; private const val RESYNC = 2
+-        private const val MAX_CHUNKS = 400
+-        private const val NUMERIC = "0123456789*U -)("
++        private const val MAX_CHUNKS = 3200
++
+ 
+         fun looksLikeText(s: String): Boolean {
+             if (s.isEmpty()) return false
+diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
+index 57d8a88..bcc7e2c 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
+@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
+ import androidx.compose.animation.core.infiniteRepeatable
+ import androidx.compose.animation.core.rememberInfiniteTransition
+ import androidx.compose.animation.core.tween
++import androidx.compose.foundation.verticalScroll
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.CircleShape
+@@ -159,6 +160,7 @@ internal fun PacketFrame(accent: Color, log: PacketLog, tag: String, title: Stri
+     val freq by SdrEngine.freqHz.collectAsState()
+     val level by SdrEngine.levelDb.collectAsState()
+     val snap by log.snapshot.collectAsState()
++    val pagerTap: ((String) -> Unit)? = if (tag == "PAGER") rememberPageReader(accent) else null
+     var held by remember { mutableStateOf<List<String>?>(null) }
+     var full by remember { mutableStateOf(false) }
+     val onPreview: (Float?) -> Unit = { f -> Tuning.previewHz = f?.let { spanHz(freq, SdrEngine.currentRate(), it) } }
+@@ -209,10 +211,10 @@ internal fun PacketFrame(accent: Color, log: PacketLog, tag: String, title: Stri
+         }
+         if (list != null) { if (listWeight != null) Box(Modifier.fillMaxWidth().weight(listWeight)) { list() } else list() }
+         FullWindow({ full = true }, Modifier.fillMaxWidth().weight(1f)) {
+-            LogList(held ?: snap.lines, Modifier.fillMaxSize(), total = if (held == null) snap.total else null, accent = accent, emptyKey = emptyKey)
++            LogList(held ?: snap.lines, Modifier.fillMaxSize(), total = if (held == null) snap.total else null, accent = accent, emptyKey = emptyKey, onTap = pagerTap)
+         }
+         if (full) FullscreenPanel("${snap.total} DECODED", accent, onClose = { full = false }, actions = { Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(d.dp(6f))) { logActions() } }) {
+-            LogList(held ?: snap.lines, Modifier.fillMaxWidth().weight(1f), total = if (held == null) snap.total else null, accent = accent, emptyKey = emptyKey)
++            LogList(held ?: snap.lines, Modifier.fillMaxWidth().weight(1f), total = if (held == null) snap.total else null, accent = accent, emptyKey = emptyKey, onTap = pagerTap)
+         }
+     }
+ }
+@@ -313,6 +315,7 @@ private fun HunterFace(accent: Color, freq: Long, status: PagerEngine.Status, ch
+                        capcodes: Int, spark: Boolean) {
+     val d = rememberDims()
+     val decoding = channels.count { it.listening && it.protocol.isNotEmpty() }
++    val readPage = rememberPageReader(accent)
+     val alerts = remember(messages) { messages.count { it.alert } }
+     val level by SdrEngine.levelDb.collectAsState()
+     FreqCard(accent, tag = if (status.hunting) "HUNT" else if (status.pinned > 0) "PINNED" else "MANUAL", title = "PAGER MESSAGES", freq = freq, meter = level / 40f, left = "SIGNAL +%.0f dB".format(level),
+@@ -447,7 +450,7 @@ private fun foldPages(newestFirst: List<PagerMessage>, fold: Boolean): List<Page
+ /**
+  * The MULTI feed: what to show (ALL · TEXT · CALL-OUTS) with clear beside it, the protocol and fold toggles, then page
+  * cards newest first, with the full screen button on their top right corner. At the top it follows new pages; scrolled away it holds still and a pill
+- * counts what has arrived. Tap a card to copy its text; tap its CAP or MHz to narrow the feed to that pager or that
++ * counts what has arrived. Tap a card to read or copy its text; tap its CAP or MHz to narrow the feed to that pager or that
+  * channel, and tap the chip in the toggle row to let it go.
+  */
+ @Composable
+@@ -484,7 +487,7 @@ private fun PagerFeed(messages: List<PagerMessage>, f: PagerFilter, accent: Colo
+                 val list = rememberLazyListState()
+                 val follow = rememberFollowNewest(list, rows.first().m.id)
+                 LazyColumn(Modifier.fillMaxSize().scrollGlow(list), state = list, verticalArrangement = Arrangement.spacedBy(d.dp(6f))) {
+-                    items(rows, key = { it.m.id }) { r -> PageCard(r, accent, f) }
++                    items(rows, key = { it.m.id }) { r -> PageCard(r, accent, f, readPage) }
+                 }
+                 NewestPill(follow, list, rows.count { it.m.id > follow.seen }, accent, Modifier.align(Alignment.TopCenter))
+             }
+@@ -506,9 +509,30 @@ private fun EmptyFeed(text: String, hunting: Boolean, modifier: Modifier) {
+ }
+ 
+ @Composable
+-private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+-    val d = rememberDims()
++private fun rememberPageReader(accent: Color): (String) -> Unit {
++    var selected by remember { mutableStateOf<String?>(null) }
+     val ctx = LocalContext.current
++    selected?.let { message ->
++        androidx.compose.material3.AlertDialog(
++            onDismissRequest = { selected = null },
++            containerColor = Palette.surface,
++            title = { Text("Pager message", color = accent) },
++            text = {
++                androidx.compose.foundation.text.selection.SelectionContainer {
++                    Text(message, color = Palette.ink, fontFamily = Mono, fontSize = 16.sp,
++                        lineHeight = 22.sp, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()))
++                }
++            },
++            dismissButton = { androidx.compose.material3.TextButton(onClick = { copyPage(ctx, message) }) { Text("Copy", color = accent) } },
++            confirmButton = { androidx.compose.material3.TextButton(onClick = { selected = null }) { Text("Close", color = accent) } }
++        )
++    }
++    return { selected = it }
++}
++
++@Composable
++private fun PageCard(r: PageRow, accent: Color, f: PagerFilter, readPage: (String) -> Unit) {
++    val d = rememberDims()
+     val m = r.m; val p = m.page
+     val edge = when {
+         m.alert -> Palette.danger
+@@ -521,7 +545,7 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+         Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape)
+             .background(if (m.alert) Brush.horizontalGradient(listOf(Palette.danger.copy(alpha = 0.16f), Palette.surface), endX = 900f) else Brush.horizontalGradient(listOf(Palette.surface, Palette.surface)))
+             .border(1.dp, if (m.alert) Palette.danger.copy(alpha = 0.75f) else Palette.line, shape)
+-            .clickable { copyPage(ctx, p.text.ifBlank { if (p.capcode >= 0) "CAP ${p.capcode}" else p.where }) }
++            .clickable { readPage(p.text.ifBlank { if (p.capcode >= 0) "CAP ${p.capcode}" else p.where }) }
+     ) {
+         // the edge glows in its color, except for tone-only pages, which have nothing to read
+         Box(Modifier.width(4.dp).fillMaxHeight().background(edge).drawBehind {
+@@ -535,7 +559,7 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+                         .padding(horizontal = 6.dp, vertical = 1.dp))
+                 Text("  " + PAGE_TIME.get()!!.format(Date(m.at)), color = Palette.muted, fontFamily = Mono, fontSize = d.sp(10f))
+                 if (r.repeats > 1) Text("  ×${r.repeats}", color = Palette.accent2, fontFamily = Mono, fontWeight = FontWeight.Black, fontSize = d.sp(10f))
+-                // some of its words were lost on the air: the text stops where the damage began
++                // some of its words were lost on the air: keep the readable portions
+                 if (p.errors > 0 && p.text.isNotBlank()) Box(Modifier.padding(start = d.dp(6f))) { Pill("PARTIAL", Palette.accent2) }
+                 Spacer(Modifier.weight(1f))
+                 Text("${p.protocol} ${p.rate}", color = Palette.muted, fontFamily = Mono, fontSize = d.sp(10f))

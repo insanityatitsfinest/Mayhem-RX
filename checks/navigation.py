@@ -25,7 +25,7 @@ def find(label,click=True,attribute='text'):
     print(last[:45])
     raise AssertionError(label)
 app='com.rocketgod.mayhem.test'
-adb('install','-g','-r','Mayhem-RX-0.8.apk')
+adb('install','-g','-r','Mayhem-RX-0.9.apk')
 def launch():
     adb('shell','am','start','-W','-n',app+'/com.rocketgod.mayhem.MainActivity')
     time.sleep(5)
