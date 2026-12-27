@@ -1,4 +1,8 @@
-# Mayhem RX 0.17 • Android Audio extension
+# Mayhem RX 0.18 • Android Audio extension
+
+## Pager 0.18
+
+Open Pagers → LOG → LAB for local hex, Base64 and complete 8-bit FLEX data words. Sample demonstrates text and the hex view. Open IQ ZIP replays the recorded channel from a Mayhem archive without adding records to the live feed. Format guide searches local descriptions. Final BIN rows in LOG also show the lab view. Signature scores are evidence categories, never probabilities. ZIP previews read the first entry only.
 
 ## Pager 0.17
 

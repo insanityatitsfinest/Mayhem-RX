@@ -28,6 +28,7 @@ import com.rocketgod.mayhem.core.pager.PagerBands
 import com.rocketgod.mayhem.core.pager.PagerEngine
 import com.rocketgod.mayhem.core.pager.PagerTrace
 import com.rocketgod.mayhem.core.pager.PagerClip
+import com.rocketgod.mayhem.core.pager.PagerPayload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +60,8 @@ internal fun PagerLogButton(accent: Color) {
 private fun LogReview(accent: Color, close: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    var lab by remember { mutableStateOf(false) }
+    if(lab) BinaryLab(accent) { lab=false }
     var clips by remember { mutableStateOf(false) }
     if (clips) ClipReview(accent) { clips=false }
     var records by remember { mutableStateOf(PagerTrace.snapshot()) }
@@ -97,6 +100,7 @@ private fun LogReview(accent: Color, close: () -> Unit) {
         }
         Text("Snapshot · ${records.size}/300 in memory · " + if(running) "logging" else "paused",color=Palette.muted,fontSize=12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
+            LogAction("LAB",accent) { lab=true }
             LogAction("Refresh",accent) {
                 records=PagerTrace.snapshot()
                 selected=selected.intersect(records.map { it.id }.toSet())
@@ -145,7 +149,7 @@ private fun LogReview(accent: Color, close: () -> Unit) {
     preview?.let { e ->
         LogWindow({ preview=null }) {
             Text("Review record",color=accent,fontSize=20.sp)
-            Text(remember(e) { PagerTrace.analyze(e,records) + "\n\nRecord details\n" + PagerTrace.json(listOf(e),bodies=true) },color=Palette.ink,fontSize=13.sp,
+            Text(remember(e) { PagerTrace.analyze(e,records,true) + "\n\nRecord details\n" + PagerTrace.json(listOf(e),bodies=true) },color=Palette.ink,fontSize=13.sp,
                 modifier=Modifier.weight(1f).verticalScroll(rememberScrollState()))
             LogAction("Back",accent) { preview=null }
         }
@@ -255,6 +259,85 @@ private fun ClipReview(accent: Color, close: () -> Unit) {
             }
             if(info!="Off") LogAction("Disarm and erase",accent,!busy) { PagerClip.clear(); info=PagerClip.status; result="" }
             Text(result,color=Palette.ink)
+        }
+    }
+}
+
+@Composable
+private fun BinaryLab(accent: Color, close: () -> Unit) {
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var mode by remember { mutableStateOf("Hex") }
+    var charset by remember { mutableStateOf("Auto") }
+    var input by remember { mutableStateOf("") }
+    var output by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var guide by remember { mutableStateOf(false) }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) {
+            busy=true
+            scope.launch {
+                output=withContext(Dispatchers.IO) {
+                    try {
+                        val clip=checkNotNull(ctx.contentResolver.openInputStream(uri)).use { stream ->
+                            PagerClip.imported(stream) { json ->
+                                val m=org.json.JSONObject(json)
+                                require(m.getString("format")=="interleaved unsigned 8-bit I,Q")
+                                longArrayOf(m.getLong("centerHz"),m.getLong("channelHz"),m.getLong("sampleRateHz"),m.getLong("bytes"))
+                            }
+                        }
+                        clip.replay()
+                    } catch(e:Exception) { "Cannot replay. Choose a valid Mayhem IQ ZIP up to 32 MB of samples." }
+                    catch(e:OutOfMemoryError) { "Low memory. Clear any live IQ clip and retry." }
+                }
+                busy=false
+            }
+        }
+    }
+    LogWindow({ if(!busy)close() }) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Binary lab",color=accent,fontSize=20.sp,modifier=Modifier.weight(1f))
+            LogAction("Back",accent,!busy,close)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row {
+                LogAction("Open IQ ZIP",accent,!busy) { picker.launch(arrayOf("*/*")) }
+                LogAction(if(guide)"Analyzer" else "Format guide",accent,!busy) { guide=!guide }
+            }
+            if(guide) {
+                OutlinedTextField(value=query,onValueChange={query=it.take(60)},label={Text("Search formats")},textStyle=TextStyle(color=Palette.ink))
+                for(line in listOf(
+                    "FLEX binary · 21-bit data words. Tap a final BIN row in LOG for automatic 8-bit assembly. K12 checks a fragment. S8 checks assembled bytes.",
+                    "FLEX ALPHA · 7-bit characters. K10 checks each fragment. Missing words can leave gaps.",
+                    "FLEX NUM · numeric symbols. TONE pages can have no body.",
+                    "POCSAG · numeric or 7-bit text. Standard speeds are 512, 1200 and 2400 baud.",
+                    "Ambient · weather station blocks and phrase tables. Forecast labels are provisional.",
+                    "Base64 · printable representation of bytes. Decoded bytes may still be binary.",
+                    "gzip, zlib, ZIP · one layer, first ZIP entry only, 64 KiB limit.",
+                    "PNG, JPEG, GIF, RIFF, PDF, XZ, bzip2 · signature hints only.",
+                    "Score · 2 means a known file prefix, 1 plausible Unicode, 0 unknown. No score verifies the message or implies encryption."
+                )) if(line.contains(query,true)) Text(line,color=Palette.ink,modifier=Modifier.padding(vertical=9.dp))
+            } else if(busy) Text("Replaying recorded channel…",color=accent)
+            else {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    for(m in listOf("Hex","Base64","FLEX")) LogAction(if(m==mode)"✓ $m" else m,accent) {mode=m;output=""}
+                }
+                Text(if(mode=="FLEX") "Complete 8-bit message only. Exclude headers." else "Paste payload or try the sample.",color=Palette.muted,fontSize=13.sp)
+                OutlinedTextField(value=input,onValueChange={input=it.take(24576);output=""},modifier=Modifier.fillMaxWidth(),maxLines=4,textStyle=TextStyle(color=Palette.ink))
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    for(c in listOf("Auto","UTF-8","UTF-16LE","UTF-16BE","windows-1252","ISO-8859-1","US-ASCII","Shift_JIS"))
+                        LogAction(if(c==charset)"✓ $c" else c,accent) {charset=c;output=""}
+                }
+                Row {
+                    LogAction("Inspect",accent,input.isNotBlank()) {output=PagerPayload.labInput(input,mode,charset)}
+                    LogAction("Sample",accent) {input="54 65 73 74 20 70 61 67 65";mode="Hex";charset="Auto";output=PagerPayload.labInput(input,mode,charset)}
+                    LogAction("Clear",accent) {input="";output=""}
+                }
+                if(output.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(output,color=Palette.ink,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,fontSize=12.sp,modifier=Modifier.horizontalScroll(rememberScrollState()))
+                }
+            }
         }
     }
 }

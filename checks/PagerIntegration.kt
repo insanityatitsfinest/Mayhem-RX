@@ -68,6 +68,13 @@ fun main() {
         if (baud == 2400) {
             PagerClip.trigger(930030000L,p,"test")
             val result = checkNotNull(PagerClip.saved).replay()
+            val zip = java.io.ByteArrayOutputStream()
+            checkNotNull(PagerClip.saved).write(zip)
+            val imported=PagerClip.imported(zip.toByteArray().inputStream()) { meta ->
+                longArrayOf(930000000L,930030000L,240000L,meta.substringAfter("\"bytes\":").substringBefore(",").toLong())
+            }
+            check(imported.replay().contains("THE QUICK"))
+            println("IQ import checks passed")
             check(result.contains("matches original")) { result.take(120) }
             println("Synthetic IQ replay checks passed")
             PagerClip.clear()

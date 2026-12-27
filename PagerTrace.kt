@@ -34,7 +34,7 @@ object PagerTrace {
         }
     }
     // Only use records in the current review or explicitly selected for export.
-    fun analyze(end: Entry, scope: List<Entry>): String {
+    fun analyze(end: Entry, scope: List<Entry>, lab: Boolean = false): String {
         val p = end.page
         if (p.kind != PageKind.BINARY || p.errors != 0 || end.clipped) return end.conversion()
         fun header(e: Entry) = e.page.where.substringAfter(" · header ","").substringBefore(" ").toIntOrNull(16)
@@ -85,7 +85,7 @@ object PagerTrace {
         val data = out.toByteArray()
         val valid = (data.sumOf { it.toInt() and 255 }.inv() and 255) == (control ushr 13)
         return (if(valid) "S8 passed" else "Provisional · S8 mismatch") +
-            " · ${chain.size} fragment(s)\n" + PagerPayload.report("FLEX",data)
+            " · ${chain.size} fragment(s)\n" + (if(lab) PagerPayload.lab(data,"Auto") else PagerPayload.report("FLEX",data))
     }
     private val rows = java.util.ArrayDeque<Entry>()
     private var serial = 0L
@@ -113,7 +113,7 @@ object PagerTrace {
     fun json(selected: List<Entry>, bodies: Boolean): String {
         val aliases = mutableMapOf<Pair<String,Long>, Int>()
         return buildString {
-            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.17\", \"includesContent\":$bodies,\n  \"pages\":[\n")
+            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.18\", \"includesContent\":$bodies,\n  \"pages\":[\n")
             selected.sortedBy { it.id }.forEachIndexed { i,e ->
                 val p = e.page
                 if (i > 0) append(",\n")

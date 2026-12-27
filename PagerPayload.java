@@ -202,4 +202,87 @@ public final class PagerPayload {
         }
         return "Unknown format · "+s.length()+" characters\nNo supported text encoding identified.";
     }
+    private static boolean prefix(byte[] b,int... sig) {
+        if(b.length<sig.length)return false;
+        for(int i=0;i<sig.length;i++)if((b[i]&255)!=sig[i])return false;
+        return true;
+    }
+    public static String labInput(String raw,String mode,String charset) {
+        String compact=raw.replaceAll("\\s+","");
+        if(compact.isEmpty()||compact.length()>16384)return "Enter up to 16384 characters.";
+        try {
+            if(mode.equals("Base64"))return lab(Base64.getDecoder().decode(compact),charset);
+            if(mode.equals("FLEX")) {
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                String[] words=raw.trim().split("\\s+");
+                int acc=0,n=0,last=0;
+                for(String word:words) {
+                    if(!WORD.matcher(word).matches())return "Use six-digit FLEX words without headers.";
+                    last=Integer.parseInt(word,16);
+                    acc|=last<<n;n+=21;
+                    while(n>=8){out.write(acc&255);acc>>>=8;n-=8;}
+                }
+                int fill=Integer.numberOfLeadingZeros((last>>>20)==0?last:last^0x1fffff)-11;
+                int bits=21*words.length-fill;
+                if(bits<=0||bits%8!=0)return "No byte boundary. Use a complete 8-bit FLEX message.";
+                return lab(Arrays.copyOf(out.toByteArray(),bits/8),charset);
+            }
+            if(!compact.matches("(?:[a-fA-F0-9]{2})+"))return "Use pairs of hex digits.";
+            byte[] b=new byte[compact.length()/2];
+            for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(compact.substring(2*i,2*i+2),16);
+            return lab(b,charset);
+        } catch(IllegalArgumentException ex){return "Invalid input for "+mode;}
+    }
+    public static String lab(byte[] original,String charset) {
+        if(original.length==0)return "Empty payload";
+        byte[] b=original;
+        String kind=prefix(b,31,139)?"gzip":prefix(b,80,75,3,4)?"ZIP":
+            b.length>=2 && (b[0]&15)==8 && (b[0]&255)<=120 && ((b[0]&255)*256+(b[1]&255))%31==0?"zlib":"";
+        String note="";
+        if(!kind.isEmpty()) {
+            java.io.InputStream raw=new java.io.ByteArrayInputStream(b);
+            try(java.io.InputStream in=kind.equals("gzip")?new java.util.zip.GZIPInputStream(raw):
+                kind.equals("ZIP")?new java.util.zip.ZipInputStream(raw):new java.util.zip.InflaterInputStream(raw)){
+                if(in instanceof java.util.zip.ZipInputStream){
+                    java.util.zip.ZipEntry entry=((java.util.zip.ZipInputStream)in).getNextEntry();
+                    if(entry==null||entry.isDirectory())throw new java.io.IOException();
+                }
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                byte[] buf=new byte[2048];int n;
+                while((n=in.read(buf))!=-1){
+                    if(out.size()+n>65536)return "Expansion exceeds 64 KiB · stopped";
+                    out.write(buf,0,n);
+                }
+                b=out.toByteArray();
+                note=kind+(kind.equals("ZIP")?" first entry":"")+" expanded · "+b.length+" bytes\n";
+            }catch(Exception ex){note=kind+" candidate · expansion unavailable\n";}
+        }
+        String sig=prefix(b,137,80,78,71,13,10,26,10)?"PNG":prefix(b,37,80,68,70,45)?"PDF":
+            prefix(b,255,216,255)?"JPEG":prefix(b,71,73,70,56)?"GIF":prefix(b,82,73,70,70)?"RIFF":
+            prefix(b,66,90,104)?"bzip2":prefix(b,253,55,122,88,90,0)?"XZ":"";
+        String t=text(b);
+        int score=0;
+        if(!sig.isEmpty())score=2;
+        else if(t!=null && PagerText.readable(t,false))score=1;
+        StringBuilder s=new StringBuilder(original.length+" input bytes\n"+note);
+        s.append(score==2?"2/2 · "+sig+" signature only":score==1?"1/2 · plausible Unicode":"0/2 · format unknown");
+        if(!charset.equals("Auto")){
+            try{t=Charset.forName(charset).newDecoder().decode(ByteBuffer.wrap(b)).toString();}
+            catch(Exception ex){t=null;}
+            s.append("\nManual ").append(charset).append(" · unverified");
+        } else if(score!=1)t=null;
+        if(t!=null)s.append("\n").append(t.substring(0,Math.min(t.length(),2048)).replaceAll("[\\p{Cf}\\p{Cc}&&[^\\n\\t]]","·"));
+        s.append("\n\nOffset   Hex bytes                 ASCII\n");
+        for(int i=0;i<Math.min(b.length,512);i+=8){
+            s.append(String.format(java.util.Locale.ROOT,"%04X     ",i));
+            for(int j=i;j<i+8;j++)if(j<b.length)s.append(HEX[b[j]>>>4&15]).append(HEX[b[j]&15]).append(' ');else s.append("   ");
+            s.append("  ");
+            for(int j=i;j<Math.min(i+8,b.length);j++)s.append(b[j]>=32 && b[j]<127?(char)b[j]:'.');
+            s.append('\n');
+        }
+        if(b.length>512)s.append("Showing first 512 bytes\n");
+        if(b.length>=2)s.append("First 16 bits · unsigned LE ").append((b[0]&255)+256*(b[1]&255))
+            .append(" · BE ").append((b[1]&255)+256*(b[0]&255));
+        return s.toString();
+    }
 }

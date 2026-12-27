@@ -56,6 +56,34 @@ object PagerClip {
         ring = null
         status = "Captured ${size*500L/rate} ms · ${hz/1e6} MHz · ${entry.status}"
     }
+    fun imported(input: java.io.InputStream, parse: (String)->LongArray): Clip {
+        val parts = mutableMapOf<String,ByteArray>()
+        var used = 0
+        java.util.zip.ZipInputStream(input.buffered()).use { z ->
+            while (true) {
+                val name=z.nextEntry?.name ?: break
+                require(name !in parts && name in setOf("capture.cu8","page.json","capture.json"))
+                val limit=if(name=="capture.cu8") 32000000 else 262144
+                val data=ByteArray(limit)
+                var n=0
+                while(n<limit) {
+                    val r=z.read(data,n,limit-n)
+                    if(r<0) break
+                    n+=r
+                }
+                require(z.read()==-1)
+                if(name=="capture.cu8") used=n
+                parts[name]=if(name=="capture.cu8") data else data.copyOf(n)
+            }
+        }
+        val m=parse(String(parts.getValue("capture.json"),Charsets.UTF_8))
+        val center=m[0]; val hz=m[1]; val rate=m[2]
+        require(center in 1L..7000000000L && hz in 1L..7000000000L &&
+            rate in 240000L..20000000L && kotlin.math.abs(center-hz)<=rate/2 &&
+            used.toLong()==m[3] && used>0 && used%2==0)
+        val e=PagerTrace.Entry(0L,0L,"archive",hz,rate.toInt(),PagerPage("","",-1L,PageKind.TONE,""),0,"")
+        return Clip(parts.getValue("capture.cu8"),0,used,center,e)
+    }
     class Clip(private val a: ByteArray, private val start: Int, private val size: Int,
                private val center: Long, private val entry: PagerTrace.Entry) {
         fun write(out: OutputStream) {
@@ -73,11 +101,14 @@ object PagerClip {
         }
         fun replay(): String {
             val results = mutableListOf<String>()
+            val history = mutableListOf<PagerTrace.Entry>()
             val rx = PagerChannelRx(entry.hz,object: PagerSink {
                 override fun onPage(p: PagerPage) {
                     if (results.size >= 30 || p.kind == PageKind.SECURE) return
                     val match = p.capcode == entry.page.capcode && p.text == entry.page.text && p.kind == entry.page.kind
-                    val body = if (p.kind == PageKind.BINARY) PagerPayload.inspect(p.text,true) else Ambient.decode(p.text) ?: p.text
+                    val rec=PagerTrace.Entry(history.size.toLong(),0L,"replay",entry.hz,entry.sampleRate,p,p.text.length,"")
+                    history.add(rec)
+                    val body = if (p.kind == PageKind.BINARY) PagerTrace.analyze(rec,history,true) else Ambient.decode(p.text) ?: PagerPayload.inlineText(p.text) ?: p.text
                     results.add("${p.protocol} ${p.rate} · errors ${p.errors}" + (if(match) " · matches original" else "") + "\n" + body.take(1500))
                 }
             })
