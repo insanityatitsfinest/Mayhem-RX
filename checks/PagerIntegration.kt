@@ -25,6 +25,8 @@ fun main() {
         val rx = PocsagDecoder(sink, 48000.0)
         PagerBands.extra = baud
         var sent = 0L
+        var angle = 0.0
+        if (baud == 2400) PagerClip.arm(false)
         fun feed(word: Int) {
             val start = sent
             sent += 32
@@ -33,6 +35,15 @@ fun main() {
             val samples = FloatArray((to-from).toInt()) {
                 val bit = ((from+it)*baud/48000-start).toInt()
                 if (word ushr (31-bit) and 1 == 1) 1f else -1f
+            }
+            if (baud == 2400) {
+                val iq = ByteArray(samples.size*10)
+                for (j in 0 until iq.size/2) {
+                    angle += 2*Math.PI*(30000+4500*samples[j/5])/240000
+                    iq[2*j]=(127+100*Math.cos(angle)).toInt().toByte()
+                    iq[2*j+1]=(127+100*Math.sin(angle)).toInt().toByte()
+                }
+                PagerClip.feed(iq,iq.size,930000000L,240000,false)
             }
             rx.push(samples,samples.size)
         }
@@ -46,6 +57,13 @@ fun main() {
         if ((words.size+1)%16 == 0) feed(PocsagDecoder.SYNC)
         repeat(2) { feed(PocsagDecoder.IDLE) }
         val p = pages.single { it.capcode == 984L }
+        if (baud == 2400) {
+            PagerClip.trigger(930030000L,p,"test")
+            val result = checkNotNull(PagerClip.saved).replay()
+            check(result.contains("matches original")) { result.take(120) }
+            println("Synthetic IQ replay checks passed")
+            PagerClip.clear()
+        }
         check(p.symbolRate == baud && p.errors == 1 && p.text == text.replaceRange(20,23,"???")) { "POCSAG $baud, ${p.text.take(50)} length ${p.text.length}" }
         println("POCSAG $baud recovered the full suffix")
     }
