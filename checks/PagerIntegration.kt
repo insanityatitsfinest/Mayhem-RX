@@ -170,6 +170,31 @@ fun main() {
         check(bin.errors == flip)
         check(bin.where.contains(if (flip == 0) "1 payload bytes · S8 pass" else "K12 fail"))
     }
+    val fixtures=java.io.File("checks/flex20.tsv").readLines()
+    check(fixtures.size==27)
+    for ((idx,line) in fixtures.withIndex()) {
+        val (name,status,expected,groups)=line.split('\t')
+        val fragments=groups.split(';')
+        val sequence=fragments.mapIndexed { j,part ->
+            val w=part.split(' ').map { it.toInt(16) }.toIntArray()
+            if(name.startsWith("alpha")) {
+                alpha.invoke(flex,w,BooleanArray(w.size),0,1,w.size-1,90001L,5,"test")
+            } else {
+                binaryMethod.invoke(flex,w,BooleanArray(w.size),0,1,w.size-1,80000L+idx,PageKind.BINARY,"test")
+            }
+            val p=pages.last()
+            PagerTrace.Entry(j.toLong(),j.toLong(),"test",100L,3840000,p,p.text.length,"")
+        }
+        val end=sequence.last()
+        if(name.startsWith("alpha"))check(end.page.text==expected && end.page.errors==0)
+        else if(status=="-")check(end.page.errors>0)
+        else {
+            val result=PagerTrace.analyze(end,sequence)
+            check(result.endsWith(expected.chunked(2).joinToString(" "))) { "$name byte mismatch ${result.take(110)}" }
+            check(if(status=="whole") result.startsWith("S8 passed") else result.contains("first fragment only")) { name }
+        }
+    }
+    println("27 FLEX reference checks passed")
     println("FLEX binary checks passed")
     println("FLEX paired candidates=$paired")
     println("FLEX three-bit patterns recovered=$recoveredCount ambiguous=$uncertainCount")

@@ -13,6 +13,9 @@ public class PagerCheck {
         if (!expected.equals(actual)) throw new AssertionError(actual);
     }
     public static void main(String[] args) {
+        if(!PagerPayload.detect("010203 000000 123456 1FFFFF").equals("FLEX") ||
+           !PagerPayload.detect("DEADBEEF").equals("Hex") || !PagerPayload.detect("000000 123456").startsWith("Choose") ||
+           !PagerPayload.labInput("SGVsbG8=","Detect","Auto").contains("Hello"))throw new AssertionError("Detection");
         String testPage = "TEST PAGE\nAfternoon service is complete.";
         int[] packed=pack(testPage+"\004\004");
         if (!PagerText.numericReview(PagerText.read(packed,packed.length,true)).endsWith(testPage) ||

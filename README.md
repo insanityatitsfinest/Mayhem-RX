@@ -1,4 +1,8 @@
-# Mayhem RX 0.19 • Android Audio extension
+# Mayhem RX 0.20 • Android Audio extension
+
+## Pager 0.20
+
+Binary lab starts in Detect mode. Four or more 21-bit groups suggest FLEX. Short groups ask for a choice. Explicit overrides stay available. The final message card now handles exact word boundaries and partial-word fill between fragments. Logs distinguish full S8, first-only and unmatched checks. Unknown data is not proof of encryption. Synthetic regression vectors in checks/flex20.tsv contain no recordings.
 
 ## Pager 0.19
 

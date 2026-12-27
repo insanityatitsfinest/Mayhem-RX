@@ -207,7 +207,34 @@ public final class PagerPayload {
         for(int i=0;i<sig.length;i++)if((b[i]&255)!=sig[i])return false;
         return true;
     }
+    // MC68175 A-12: end fill is opposite the last data bit. If there
+    // is no fill, the final mixed unit must still be kept in full.
+    public static int flexBits(int count,int last,int width,boolean more) {
+        if(count<1 || count>4096 || last<0 || last>0x1fffff || width<1 || width>16)return -1;
+        int total=count*21;
+        int tail=Integer.numberOfLeadingZeros((last>>>20)==0?last:last^0x1fffff)-11;
+        int n=more ? total/width*width : (total-tail+width-1)/width*width;
+        if(n<=0 || n>total || (more && total-n>0 && tail!=total-n))return -1;
+        return n;
+    }
+
+    public static String detect(String raw) {
+        String[] a=raw.trim().split("\\s+");
+        String s=String.join("",a);
+        if(s.isEmpty())return "";
+        if(s.matches("[a-fA-F0-9]+")) {
+            if(Arrays.stream(a).allMatch(t->WORD.matcher(t).matches()))return a.length>=4?"FLEX":"Choose Hex or FLEX for short six-digit groups.";
+            return s.length()%2==0?"Hex":"Odd number of hex digits. Check for missing input.";
+        }
+        if(s.matches("[A-Za-z0-9+/]+={0,2}") && s.length()>=8 && s.length()%4!=1)return "Base64";
+        return "Choose the input format manually.";
+    }
     public static String labInput(String raw,String mode,String charset) {
+        if(mode.equals("Detect")) {
+            mode=detect(raw);
+            if(!mode.equals("Hex") && !mode.equals("FLEX") && !mode.equals("Base64"))return mode;
+            return "Detected "+mode+" · check input mode if unexpected\n"+labInput(raw,mode,charset);
+        }
         if(mode.equals("POCSAG"))return PagerText.numericReview(raw);
         String compact=raw.replaceAll("\\s+","");
         if(compact.isEmpty()||compact.length()>16384)return "Enter up to 16384 characters.";
@@ -223,8 +250,7 @@ public final class PagerPayload {
                     acc|=last<<n;n+=21;
                     while(n>=8){out.write(acc&255);acc>>>=8;n-=8;}
                 }
-                int fill=Integer.numberOfLeadingZeros((last>>>20)==0?last:last^0x1fffff)-11;
-                int bits=21*words.length-fill;
+                int bits=flexBits(words.length,last,8,false);
                 if(bits<=0||bits%8!=0)return "No byte boundary. Use a complete 8-bit FLEX message.";
                 return lab(Arrays.copyOf(out.toByteArray(),bits/8),charset);
             }
@@ -266,7 +292,7 @@ public final class PagerPayload {
         if(!sig.isEmpty())score=2;
         else if(t!=null && PagerText.readable(t,false))score=1;
         StringBuilder s=new StringBuilder(original.length+" input bytes\n"+note);
-        s.append(score==2?"2/2 · "+sig+" signature only":score==1?"1/2 · plausible Unicode":"0/2 · format unknown");
+        s.append(score==2?"2/2 · "+sig+" signature only":score==1?"1/2 · plausible Unicode":"0/2 · opaque data · format unknown");
         if(!charset.equals("Auto")){
             try{t=Charset.forName(charset).newDecoder().decode(ByteBuffer.wrap(b)).toString();}
             catch(Exception ex){t=null;}

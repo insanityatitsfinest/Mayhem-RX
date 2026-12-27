@@ -26,7 +26,7 @@ index b1f72ff..5cac04a 100644
              val partial = if (p.errors > 0) " PARTIAL" else ""
              val text = if (p.text.isNotEmpty()) ": ${p.text}" else ""
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
-index 6baf65e..3ce0c75 100644
+index 6baf65e..5065108 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 @@ -177,6 +177,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
@@ -250,11 +250,11 @@ index 6baf65e..3ce0c75 100644
 +                if (first) {
 +                    val width = ((w[mw] ushr 4) and 15).let { if (it == 0) 16 else it }
 +                    append(" · ").append(width).append(" bits per unit")
++                    if (w[mw] and 8 != 0) append(" · H header")
++                    if (w[mw] and 256 != 0) append(" · i8 set")
 +                    if (width == 8 && !more && n > 0) {
 +                        val last = w[mw+len-1]
-+                        val transition = if (last ushr 20 == 0) last else last xor 0x1fffff
-+                        val fill = Integer.numberOfLeadingZeros(transition) - 11
-+                        val bits = n * 21 - fill
++                        val bits = PagerPayload.flexBits(n,last,width,false)
 +                        if (bits > 0 && bits % 8 == 0) {
 +                            var count = 0
 +                            var acc = 0

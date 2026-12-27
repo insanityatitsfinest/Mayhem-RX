@@ -67,38 +67,33 @@ object PagerTrace {
             chain.withIndex().any { (i,e) -> ((header(e)!! ushr 13) and 3) != (if(i==0) 3 else (i-1)%3) })
             return "Missing or out-of-order fragments · include all matching rows"
         val first = chain.first().page.where
-        if (!first.contains(" · 8 bits per unit")) return end.conversion()
         val control = first.substringAfter(" · header ").substringAfter(" ").substringBefore(" ").toIntOrNull(16)
             ?: return end.conversion()
-        val out = java.io.ByteArrayOutputStream()
+        val width=((control ushr 4) and 15).let { if(it==0) 16 else it }
+        val out=java.io.ByteArrayOutputStream()
+        var acc=0
+        var count=0
+        var total=0
+        var firstBits=0
         for (e in chain) {
-            val words = e.page.text.trim().split(" ").map { it.toIntOrNull(16) ?: return end.conversion() }
-            val last = words.last()
-            val fill = if (e.id != end.id) 0 else Integer.numberOfLeadingZeros(
-                if (last ushr 20 == 0) last else last xor 0x1fffff) - 11
-            val bits = words.size*21-fill
-            if (bits <= 0 || bits%8 != 0) return "Uncertain byte boundary · original retained"
-            var left = bits/8
-            var acc = 0
-            var count = 0
-            for (word in words) {
-                acc = acc or (word shl count)
-                count += 21
-                while (count >= 8 && left > 0) {
-                    out.write(acc and 255)
-                    acc = acc ushr 8
-                    count -= 8
-                    left--
-                }
+            val words=e.page.text.trim().split(" ").map { it.toIntOrNull(16) ?: return end.conversion() }
+            val bits=PagerPayload.flexBits(words.size,words.last(),width,e.id!=end.id)
+            if (bits<=0) return "Uncertain unit boundary · original retained"
+            if(e.id==chain.first().id)firstBits=bits
+            total+=bits
+            for (k in 0 until bits) {
+                acc=acc or (((words[k/21] ushr (k%21)) and 1) shl count)
+                if(++count==8) { out.write(acc); acc=0; count=0 }
             }
         }
-        val data = out.toByteArray()
+        if(count!=0)out.write(acc)
+        val data=out.toByteArray()
         val valid = (data.sumOf { it.toInt() and 255 }.inv() and 255) == (control ushr 13)
-        val firstBytes = chain.first().page.text.trim().split(" ").size*21
+        val firstBytes = firstBits
         val firstOnly = !valid && chain.size>1 && firstBytes%8==0 &&
             (data.take(firstBytes/8).sumOf { it.toInt() and 255 }.inv() and 255) == (control ushr 13)
-        return (if(valid) "S8 passed" else if(firstOnly) "Provisional · S8 matches first fragment only" else "Provisional · S8 mismatch") +
-            " · ${chain.size} fragment(s)\n" + (if(lab) PagerPayload.lab(data,"Auto") else PagerPayload.report("FLEX",data))
+        return (if(valid) "S8 passed" else if(firstOnly) "Assembled · S8 matches first fragment only · whole unverified" else "Provisional · S8 mismatch") +
+            " · ${chain.size} fragment(s) · $width bits/unit · $total data bits\n" + (if(lab) PagerPayload.lab(data,"Auto") else PagerPayload.report("FLEX",data))
     }
     private val rows = java.util.ArrayDeque<Entry>()
     private var serial = 0L
@@ -126,7 +121,7 @@ object PagerTrace {
     fun json(selected: List<Entry>, bodies: Boolean): String {
         val aliases = mutableMapOf<Pair<String,Long>, Int>()
         return buildString {
-            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.19\", \"includesContent\":$bodies,\n  \"pages\":[\n")
+            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.20\", \"includesContent\":$bodies,\n  \"pages\":[\n")
             selected.sortedBy { it.id }.forEachIndexed { i,e ->
                 val p = e.page
                 if (i > 0) append(",\n")
