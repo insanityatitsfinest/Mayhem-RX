@@ -1,4 +1,5 @@
 import com.rocketgod.mayhem.core.pager.PagerText;
+import com.rocketgod.mayhem.core.pager.PagerPayload;
 public class PagerCheck {
     static int[] pack(String s) {
         int[] words = new int[(s.length()*7+19)/20];
@@ -30,6 +31,15 @@ public class PagerCheck {
             PagerText.readable("?>[9{Q^a|7}< Xy}~<R+z$?__\\\\]!",false) ||
             PagerText.readable("AAAAAA 012345 0BA910",false) ||
             PagerText.readable("????????????",true)) throw new AssertionError("Pager preview");
+        for(String input:new String[]{"SGVsbG8=", "SGVsbG8", "48656c6c6f", "48 65 6C 6C 6F", "87cURDZ", "<~87cURDZ~>",
+            "01001000 01100101 01101100 01101100 01101111", "1B32C8 0037EC", "0C6548 037B63", "FFFE480065006C006C006F00"}) {
+            if (!PagerPayload.inspect(input,false).contains("Hello")) throw new AssertionError(input);
+        }
+        if (!PagerPayload.inspect("1B32C8 ??????",true).contains("Missing bits") ||
+            !PagerPayload.inspect("000000",true).contains("No readable") ||
+            !PagerPayload.inspect("FF80",false).contains("No readable") ||
+            !PagerPayload.inspect("x".repeat(4097),false).contains("Limit")) throw new AssertionError("payload");
+        System.out.println("14 payload checks passed");
         System.out.println("103 recovery and 8 display checks passed");
     }
 }

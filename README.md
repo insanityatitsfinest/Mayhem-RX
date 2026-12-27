@@ -1,4 +1,6 @@
-# Mayhem RX 0.10 • Android Audio extension
+# Mayhem RX 0.11 • Android Audio extension
+
+**Pager 0.11** — Multi-channel Pagers → DECODE accepts pasted hex, byte-aligned binary digits, Base64, Base64url, Ascii85 or space-separated six-digit FLEX words. Under ALL tap a BIN or ALPHA card to inspect its original and conversion. FLEX tests low-bit-first packed bytes and 7-bit characters, ignoring trailing zero padding for text candidates. UTF-8 and BOM-marked UTF-16 are supported. These are possible interpretations, with no proprietary decoding, decryption or automatic reconstruction of missing data.
 
 **Pager 0.10** — In the multi-channel feed, TEXT starts with complete, likely readable messages. Enable PARTIAL to include damaged text. ALL keeps numeric pages and summarizes binary or unusual data. Tap a card to see and copy the original. Readability is a heuristic. No missing words are guessed.
 
