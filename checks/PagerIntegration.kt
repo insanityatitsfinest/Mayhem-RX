@@ -8,11 +8,20 @@ fun main() {
     // Synthetic discriminator samples, with one uncorrectable word straddling characters.
     val text = "THE QUICK BROWN FOX ".repeat(90) + "END"
     val words = PagerCheck.pack(text)
-    for (baud in listOf(512,1200,2400)) {
+    for (baud in listOf(512,1200,2400,400,600,1800,3600,4800)) {
         pages.clear()
-        val rx = PocsagDecoder(sink, baud*20.0)
+        val rx = PocsagDecoder(sink, 48000.0)
+        PagerBands.extra = baud
+        var sent = 0L
         fun feed(word: Int) {
-            val samples = FloatArray(640) { if (word ushr (31-it/20) and 1 == 1) 1f else -1f }
+            val start = sent
+            sent += 32
+            val from = (start*48000+baud-1)/baud
+            val to = (sent*48000+baud-1)/baud
+            val samples = FloatArray((to-from).toInt()) {
+                val bit = ((from+it)*baud/48000-start).toInt()
+                if (word ushr (31-bit) and 1 == 1) 1f else -1f
+            }
             rx.push(samples,samples.size)
         }
         repeat(20) { feed(0xAAAAAAAA.toInt()) }
@@ -25,10 +34,28 @@ fun main() {
         if ((words.size+1)%16 == 0) feed(PocsagDecoder.SYNC)
         repeat(2) { feed(PocsagDecoder.IDLE) }
         val p = pages.single { it.capcode == 984L }
-        check(p.errors == 1 && p.text == text.replaceRange(20,23,"???")) { "POCSAG $baud, ${p.text.take(50)} length ${p.text.length}" }
+        check(p.symbolRate == baud && p.errors == 1 && p.text == text.replaceRange(20,23,"???")) { "POCSAG $baud, ${p.text.take(50)} length ${p.text.length}" }
         println("POCSAG $baud recovered the full suffix")
     }
     pages.clear()
+    PagerBands.extra = 0
+    check(listOf(929,931,152).flatMap { PagerBands.channels(it) }.distinct().size == 79)
+    check(929662500L in PagerBands.channels(929) && 931937500L in PagerBands.channels(931))
+    val example=PagerPage("FLEX","6400",987654321L,PageKind.ALPHA,"test \"quote\"\nnext","C01 F005 A",1,diagnostics="test-words",symbolRate=3200)
+    repeat(305) { PagerTrace.add("multi",929662500L,3840000,example) }
+    PagerTrace.enabled=false
+    PagerTrace.paste("excluded")
+    val records=PagerTrace.snapshot()
+    check(records.size==300 && records.last().id==6L && records.first().id==305L)
+    val meta=PagerTrace.json(records.take(2),false)
+    val full=PagerTrace.json(records.take(2),true)
+    check(!meta.contains("test-words") && !meta.contains("quote") && !meta.contains("987654321"))
+    check(full.contains("test-words") && !full.contains("987654321") && full.contains("3200"))
+    java.io.File("trace-test.json").writeText(full)
+    PagerTrace.clear()
+    check(PagerTrace.snapshot().isEmpty())
+    PagerTrace.enabled=true
+    println("Log and channel tests passed")
     // Exercise actual FLEX reassembly and expiry at the decoded-word boundary.
     val flex = FlexDecoder(sink, 48000.0)
     val clazz = flex.javaClass

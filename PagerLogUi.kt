@@ -1,0 +1,197 @@
+package com.rocketgod.mayhem.ui
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.rocketgod.mayhem.core.Apps
+import com.rocketgod.mayhem.core.SdrEngine
+import com.rocketgod.mayhem.core.pager.PagerBands
+import com.rocketgod.mayhem.core.pager.PagerEngine
+import com.rocketgod.mayhem.core.pager.PagerTrace
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+@Composable
+private fun LogAction(label: String, tint: Color, enabled: Boolean = true, click: () -> Unit) {
+    TextButton(onClick = click, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Text(label, color = if (enabled) tint else Palette.muted, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun LogWindow(close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxWidth(.96f).fillMaxHeight(.92f).background(Palette.surface, RoundedCornerShape(16.dp))
+            .padding(14.dp), content = body)
+    }
+}
+
+@Composable
+internal fun PagerLogButton(accent: Color) {
+    var open by remember { mutableStateOf(false) }
+    TogglePill("LOG",open,accent) { open = true }
+    if (open) LogReview(accent) { open = false }
+}
+
+@Composable
+private fun LogReview(accent: Color, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var records by remember { mutableStateOf(PagerTrace.snapshot()) }
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var bodies by remember { mutableStateOf(false) }
+    var issues by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(PagerTrace.enabled) }
+    var confirm by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<PagerTrace.Entry?>(null) }
+    var pending by remember { mutableStateOf<Pair<List<PagerTrace.Entry>,Boolean>?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val request = pending
+        if (uri == null || request == null) {
+            pending = null
+            Toast.makeText(ctx,"Export cancelled",Toast.LENGTH_SHORT).show()
+        } else scope.launch {
+            val message = withContext(Dispatchers.IO) {
+                try {
+                    val json = PagerTrace.json(request.first,request.second)
+                    checkNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                    "Saved ${request.first.size} records"
+                } catch (e: Exception) { "Export failed. Choose another folder." }
+            }
+            pending = null
+            Toast.makeText(ctx,message,Toast.LENGTH_LONG).show()
+        }
+    }
+    val shown = remember(records,issues) {
+        if (issues) records.filter { it.status in setOf("binary","partial","unrecognized","repaired","truncated","pasted") } else records
+    }
+    LogWindow({ if (pending == null) close() }) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Pager log",fontSize=20.sp,color=Palette.ink,modifier=Modifier.weight(1f))
+            LogAction("Close",accent,pending==null,close)
+        }
+        Text("Snapshot · ${records.size}/300 in memory · " + if(running) "logging" else "paused",color=Palette.muted,fontSize=12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            LogAction("Refresh",accent) {
+                records=PagerTrace.snapshot()
+                selected=selected.intersect(records.map { it.id }.toSet())
+            }
+            LogAction(if(running) "Pause" else "Resume",accent) { running=!running; PagerTrace.enabled=running }
+            LogAction(if(issues) "Show all" else "Issues",accent) { issues=!issues; selected=emptySet() }
+            LogAction(if(confirm) "Confirm clear" else "Clear",Palette.danger,pending==null) {
+                if(confirm) {
+                    PagerTrace.clear(); records=emptyList(); selected=emptySet(); bodies=false; confirm=false
+                } else confirm=true
+            }
+        }
+        if(shown.isEmpty()) {
+            Text(if(issues) "No matching records. Try Show all." else "Receive a page, then tap Refresh. You can also use Decode and Add to log.",
+                color=Palette.ink,modifier=Modifier.weight(1f))
+        } else LazyColumn(Modifier.weight(1f)) {
+            items(shown,key={it.id}) { e ->
+                val checked=e.id in selected
+                Row(Modifier.fillMaxWidth().clickable { preview=e }.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(checked,{ selected=if(it) selected+e.id else selected-e.id })
+                    Column(Modifier.weight(1f)) {
+                        Text("${java.time.Instant.ofEpochMilli(e.at).toString().substring(11,19)} UTC  " +
+                            (if(e.hz==0L) "Manual" else String.format(Locale.US,"%.4f MHz",e.hz/1e6)),fontSize=12.sp,color=Palette.muted)
+                        Text("${e.page.protocol} ${e.page.rate}  ·  ${e.status}  ·  ${e.length} chars",color=accent,fontSize=13.sp)
+                        Text(e.page.text.take(90).ifBlank { "No text" },maxLines=2,color=Palette.ink,fontSize=13.sp)
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.clickable { bodies=!bodies }) {
+            Checkbox(bodies,{bodies=it})
+            Text("Include message contents",color=Palette.ink,fontSize=14.sp)
+        }
+        Text(if(bodies) "Includes original text, payloads and recovery data. Only share authorized samples. Secure bodies excluded."
+             else "Metadata only. Addresses replaced by aliases. Tap a row to review.",color=if(bodies) Palette.accent2 else Palette.muted,fontSize=12.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
+            LogAction(if(selected.isNotEmpty()) "Deselect" else "Select listed",accent,shown.isNotEmpty()) {
+                selected=if(selected.isNotEmpty()) emptySet() else shown.map {it.id}.toSet()
+            }
+            LogAction("Save JSON (${selected.size})",accent,selected.isNotEmpty() && pending==null) {
+                pending=records.filter { it.id in selected } to bodies
+                save.launch("Mayhem-Pager-${System.currentTimeMillis()}.json")
+            }
+        }
+    }
+    preview?.let { e ->
+        LogWindow({ preview=null }) {
+            Text("Review record",color=accent,fontSize=20.sp)
+            Text(remember(e) { PagerTrace.json(listOf(e),bodies=true) },color=Palette.ink,fontSize=13.sp,
+                modifier=Modifier.weight(1f).verticalScroll(rememberScrollState()))
+            LogAction("Back",accent) { preview=null }
+        }
+    }
+}
+
+@Composable
+internal fun PagerBandButton(accent: Color, multi: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    TogglePill("TUNE",open,accent) { open=true }
+    if(!open) return
+    var custom by remember { mutableStateOf(PagerBands.extra.takeIf { it>0 }?.toString().orEmpty()) }
+    var band by remember { mutableIntStateOf(929) }
+    LogWindow({open=false}) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Pager tuning",fontSize=19.sp,color=Palette.ink,modifier=Modifier.weight(1f))
+            LogAction("Close",accent) { open=false }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text("Automatic · POCSAG 512 / 1200 / 2400 baud\nFLEX 1600 / 3200 baud · up to 6400 bit/s",color=Palette.ink,fontSize=14.sp)
+            Text("Extra POCSAG lane · experimental · blank disables it",color=Palette.muted,fontSize=12.sp)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                OutlinedTextField(value=custom,onValueChange={custom=it.filter(Char::isDigit).take(4)},singleLine=true,
+                    modifier=Modifier.weight(1f),textStyle=TextStyle(color=Palette.ink),label={Text("400–4800 baud",color=accent)})
+                LogAction("Apply",accent,custom.isEmpty() || (custom.toIntOrNull() ?: 0) in 400..4800) {
+                    PagerBands.extra=custom.toIntOrNull() ?: 0
+                    if (!multi && PagerBands.extra != 0 && Apps.pager.which.value == com.rocketgod.mayhem.core.apps.PagerDecoder.Which.FLEX)
+                        Apps.pager.select(com.rocketgod.mayhem.core.apps.PagerDecoder.Which.BOTH)
+                    open=false
+                }
+            }
+            Text(if(multi) "US band scan · starts AUTO and clears pins" else "US channels · select a frequency",color=Palette.ink,modifier=Modifier.padding(top=12.dp))
+            if(multi) {
+                for((title,hz) in listOf("929 + 931 MHz · wide" to 930500000L,"929 MHz" to 929500000L,
+                    "931 MHz" to 931500000L,"152 MHz" to 152540000L,"158 MHz" to 158400000L)) {
+                    LogAction(title,accent,hz!=930500000L || SdrEngine.currentRate()>=3400000) {
+                        PagerEngine.setHunting(true); SdrEngine.tune(hz); open=false
+                    }
+                }
+                Text("Wide needs 3.4 MS/s or more. Choose One channel for exact frequencies.",color=Palette.muted,fontSize=12.sp)
+            } else {
+                Row {
+                    for (b in listOf(929,931,152)) LogAction(if(b==152) "VHF" else "$b",if(band==b) accent else Palette.muted) {band=b}
+                }
+                for(row in PagerBands.channels(band).chunked(2)) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceAround) {
+                    for(hz in row) LogAction(String.format(Locale.US,"%.4f MHz",hz/1e6),accent) {
+                        SdrEngine.tune(hz+Apps.pagerShift()); open=false
+                    }
+                }
+            }
+        }
+    }
+}

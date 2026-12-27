@@ -1,4 +1,14 @@
-# Mayhem RX 0.13 • Android Audio extension
+# Mayhem RX 0.14 • Android Audio extension
+
+## Pager 0.14
+
+Open Pagers → LOG in either receive mode. Both modes keep a rolling in-memory list of 300 decoded events before repeat suppression and feed filtering. Pause stops new entries. Refresh updates the review snapshot. Clear in LOG empties this list independently of the visible feed. Closing the process loses unsaved samples.
+
+Review a row, check its box and tap Save JSON. Use Issues for a quick subset or Show all to include nearby good repeats. Export defaults to metadata and per-file pager aliases. Include message contents adds original text, conversion results, frame details and available payload codewords. Those fields can reveal private messages. Only include records you have permission to share. The export excludes secure page bodies. Save locally with the Android file picker. Nothing is uploaded automatically.
+
+For FLEX alpha and binary pages the diagnostic string contains the received 32-bit header and message words before BCH correction, followed by slash-separated correction counts, soft recovery or lost status. K is the alpha check after recovery. POCSAG logs message words only. Traces are bounded for long records. A diagnostic log contains no IQ recording and cannot restore transmissions that never synchronized.
+
+TUNE offers US band scans in multi mode and 79 individual channel presets in single mode, based on [47 CFR 22.531](https://www.law.cornell.edu/cfr/text/47/22.531) and [47 CFR 90.493](https://www.law.cornell.edu/cfr/text/47/90.493). Local activity varies. Starting a band scan clears prior pins. The standard rates run automatically when their protocol is enabled. A session-only extra POCSAG lane accepts 400–4800 baud. Blank or a standard rate disables the extra lane. The custom lane is experimental. FLEX reads the synchronization mode to choose 1600 or 3200 symbols/s with two or four levels.
 
 **Pager 0.13** — Both receiver modes display recognized forecasts directly. Use Show original for the raw payload. Readable partials start enabled, with an unverified label for damaged reports. FLEX checks a single lost alpha word against the page checksum and accepts only a unique three-bit candidate under that error model. Multiple possible corrections stay unresolved. Consecutive identical verified fragments no longer duplicate the text.
 
