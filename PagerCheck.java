@@ -1,4 +1,5 @@
 import com.rocketgod.mayhem.core.pager.PagerText;
+import com.rocketgod.mayhem.core.pager.Ambient;
 import com.rocketgod.mayhem.core.pager.PagerPayload;
 public class PagerCheck {
     static int[] pack(String s) {
@@ -39,6 +40,17 @@ public class PagerCheck {
             !PagerPayload.inspect("000000",true).contains("No readable") ||
             !PagerPayload.inspect("FF80",false).contains("No readable") ||
             !PagerPayload.inspect("x".repeat(4097),false).contains("Limit")) throw new AssertionError("payload");
+        String shortPage = "~&=-&JBXSXPWPVRWSA(###TST [54]";
+        String forecast = PagerPayload.inspect(shortPage,false);
+        if (!forecast.contains("28°F") || !forecast.contains("Sat  47 / 34") ||
+            !forecast.contains("Wed  45 / 34") || !PagerText.readable(shortPage,false) ||
+            !Ambient.decode("~G1!+&TXSXPWPVRWSA(###Example TX . [04]").contains("Sat  47 / 34") ||
+            !Ambient.decode("~'=.&ABC~+=.&JBXSXPWPVRWSA(###extra").contains("ABC") ||
+            !Ambient.decode(shortPage.replace("JB","PD")).contains("current unknown") ||
+            !Ambient.decode("~&=-!ZBkbicecfbfb!!!!!TST").contains("Mon  85 / 64") ||
+            Ambient.decode("~&=-&JBXSX")!=null || Ambient.decode("~&=-&JB??????????!!!!!TST")!=null ||
+            Ambient.decode("~'=.&ABC~+=-&JBXSXPWPVRWSA(###extra")!=null) throw new AssertionError("weather");
+        System.out.println("11 weather checks passed");
         System.out.println("14 payload checks passed");
         System.out.println("103 recovery and 8 display checks passed");
     }

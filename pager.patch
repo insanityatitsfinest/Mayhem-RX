@@ -13,7 +13,7 @@ index b1f72ff..8df0691 100644
          override fun onSync(protocol: String, rate: String) {}
      }
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
-index 6baf65e..cecdb98 100644
+index 6baf65e..4c5d96d 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 @@ -255,13 +255,13 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
@@ -100,6 +100,20 @@ index 6baf65e..cecdb98 100644
          }
          return sb.toString()
      }
+@@ -375,7 +380,12 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+         for (k in from until len) { if (sb.isNotEmpty()) sb.append(' '); if (bad[mw + k]) lost++; sb.append(if (bad[mw + k]) "??????" else "%06X".format(w[mw + k])) }
+         // a binary page that is mostly lost words is noise: it goes out empty, so the feed can hide it
+         val n = len - from
+-        emit(cap, kind, if (n <= 0 || lost * 2 > n) "" else sb.toString(), where, lost)
++        // Keep framing separate from the packed bytes for later format identification.
++        fun word(i: Int) = if (bad[i]) "??????" else "%06X".format(w[i])
++        val meta = if (kind != PageKind.BINARY) where else
++            "$where · header " + word(hdr) + (if (first) " " + word(mw) else "")
++        val damaged = bad[hdr] || (first && bad[mw])
++        emit(cap, kind, if (n <= 0 || lost * 2 > n) "" else sb.toString(), meta, lost + if (damaged) 1 else 0)
+     }
+ 
+     /**
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
 index ca4df6e..f653da6 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
@@ -195,7 +209,7 @@ index ca4df6e..f653da6 100644
          fun looksLikeText(s: String): Boolean {
              if (s.isEmpty()) return false
 diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
-index 57d8a88..3bd9b1e 100644
+index 57d8a88..90e7d1a 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
 @@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
@@ -206,16 +220,17 @@ index 57d8a88..3bd9b1e 100644
  import androidx.compose.foundation.Canvas
  import androidx.compose.foundation.layout.size
  import androidx.compose.foundation.shape.CircleShape
-@@ -80,6 +81,8 @@ import com.rocketgod.mayhem.core.apps.PagerDecoder
+@@ -80,6 +81,9 @@ import com.rocketgod.mayhem.core.apps.PagerDecoder
  import com.rocketgod.mayhem.core.pager.PageKind
  import com.rocketgod.mayhem.core.pager.PagerEngine
  import com.rocketgod.mayhem.core.pager.PagerMessage
 +import com.rocketgod.mayhem.core.pager.PagerText
 +import com.rocketgod.mayhem.core.pager.PagerPayload
++import com.rocketgod.mayhem.core.pager.Ambient
  import java.text.SimpleDateFormat
  import java.util.Date
  import java.util.Locale
-@@ -159,6 +162,7 @@ internal fun PacketFrame(accent: Color, log: PacketLog, tag: String, title: Stri
+@@ -159,6 +163,7 @@ internal fun PacketFrame(accent: Color, log: PacketLog, tag: String, title: Stri
      val freq by SdrEngine.freqHz.collectAsState()
      val level by SdrEngine.levelDb.collectAsState()
      val snap by log.snapshot.collectAsState()
@@ -223,7 +238,7 @@ index 57d8a88..3bd9b1e 100644
      var held by remember { mutableStateOf<List<String>?>(null) }
      var full by remember { mutableStateOf(false) }
      val onPreview: (Float?) -> Unit = { f -> Tuning.previewHz = f?.let { spanHz(freq, SdrEngine.currentRate(), it) } }
-@@ -209,10 +213,10 @@ internal fun PacketFrame(accent: Color, log: PacketLog, tag: String, title: Stri
+@@ -209,10 +214,10 @@ internal fun PacketFrame(accent: Color, log: PacketLog, tag: String, title: Stri
          }
          if (list != null) { if (listWeight != null) Box(Modifier.fillMaxWidth().weight(listWeight)) { list() } else list() }
          FullWindow({ full = true }, Modifier.fillMaxWidth().weight(1f)) {
@@ -236,7 +251,7 @@ index 57d8a88..3bd9b1e 100644
          }
      }
  }
-@@ -399,6 +403,7 @@ private fun unreadable(m: PagerMessage) = m.page.errors > 0 && m.page.text.isBla
+@@ -399,6 +404,7 @@ private fun unreadable(m: PagerMessage) = m.page.errors > 0 && m.page.text.isBla
  private class PagerFilter {
      /** 0 everything · 1 pages that read as words (the default: it keeps machine data out) · 2 call-outs only. */
      var kind by mutableIntStateOf(1)
@@ -244,7 +259,7 @@ index 57d8a88..3bd9b1e 100644
      /** "FLEX", "POCSAG", or null for both. */
      var protocol by mutableStateOf<String?>(null)
      /** Follow one pager: only this capcode. */
-@@ -414,7 +419,7 @@ private class PagerFilter {
+@@ -414,7 +420,7 @@ private class PagerFilter {
          (PagerUi.noise || !unreadable(m)) && (capcode == null || m.page.capcode == capcode) && (hz == null || m.hz == hz) &&
              (protocol == null || m.page.protocol == protocol) && when (kind) {
                  // text a person reads: machine data and encoded payloads sent as alpha stay under ALL
@@ -253,7 +268,7 @@ index 57d8a88..3bd9b1e 100644
                  2 -> m.alert
                  else -> true
              }
-@@ -447,14 +452,18 @@ private fun foldPages(newestFirst: List<PagerMessage>, fold: Boolean): List<Page
+@@ -447,14 +453,18 @@ private fun foldPages(newestFirst: List<PagerMessage>, fold: Boolean): List<Page
  /**
   * The MULTI feed: what to show (ALL · TEXT · CALL-OUTS) with clear beside it, the protocol and fold toggles, then page
   * cards newest first, with the full screen button on their top right corner. At the top it follows new pages; scrolled away it holds still and a pill
@@ -273,7 +288,7 @@ index 57d8a88..3bd9b1e 100644
      val noise = remember(messages) { messages.count(::unreadable) }
      Column(modifier) {
          Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(top = d.dp(6f)), horizontalArrangement = Arrangement.spacedBy(d.dp(6f))) {
-@@ -466,6 +475,9 @@ private fun PagerFeed(messages: List<PagerMessage>, f: PagerFilter, accent: Colo
+@@ -466,6 +476,9 @@ private fun PagerFeed(messages: List<PagerMessage>, f: PagerFilter, accent: Colo
          val toggles = rememberScrollState()
          Row(Modifier.fillMaxWidth().scrollGlow(toggles, horizontal = true).horizontalScroll(toggles).padding(vertical = d.dp(6f)),
              horizontalArrangement = Arrangement.spacedBy(d.dp(6f)), verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +298,7 @@ index 57d8a88..3bd9b1e 100644
              TogglePill("FLEX $flex", f.protocol != "POCSAG", accent) { f.protocol = if (f.protocol == null) "POCSAG" else null }
              TogglePill("POCSAG ${messages.count { it.page.protocol == "POCSAG" }}", f.protocol != "FLEX", accent) { f.protocol = if (f.protocol == null) "FLEX" else null }
              TogglePill("FOLD", f.fold, accent) { f.fold = !f.fold }
-@@ -473,18 +485,18 @@ private fun PagerFeed(messages: List<PagerMessage>, f: PagerFilter, accent: Colo
+@@ -473,18 +486,18 @@ private fun PagerFeed(messages: List<PagerMessage>, f: PagerFilter, accent: Colo
              f.capcode?.let { cap -> OnlyChip("CAP $cap", accent) { f.capcode = null } }
              f.hz?.let { hz -> OnlyChip("%.4f MHz".format(hz / 1e6), accent) { f.hz = null } }
          }
@@ -305,7 +320,7 @@ index 57d8a88..3bd9b1e 100644
                  }
                  NewestPill(follow, list, rows.count { it.m.id > follow.seen }, accent, Modifier.align(Alignment.TopCenter))
              }
-@@ -506,9 +518,60 @@ private fun EmptyFeed(text: String, hunting: Boolean, modifier: Modifier) {
+@@ -506,10 +519,62 @@ private fun EmptyFeed(text: String, hunting: Boolean, modifier: Modifier) {
  }
  
  @Composable
@@ -366,9 +381,11 @@ index 57d8a88..3bd9b1e 100644
 +private fun PageCard(r: PageRow, accent: Color, f: PagerFilter, readPage: (String) -> Unit) {
 +    val d = rememberDims()
      val m = r.m; val p = m.page
++    val weather = remember(p) { if (p.kind == PageKind.ALPHA && p.errors == 0) Ambient.decode(p.text) else null }
      val edge = when {
          m.alert -> Palette.danger
-@@ -521,7 +584,19 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+         p.kind == PageKind.ALPHA -> accent
+@@ -521,7 +586,21 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
          Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape)
              .background(if (m.alert) Brush.horizontalGradient(listOf(Palette.danger.copy(alpha = 0.16f), Palette.surface), endX = 900f) else Brush.horizontalGradient(listOf(Palette.surface, Palette.surface)))
              .border(1.dp, if (m.alert) Palette.danger.copy(alpha = 0.75f) else Palette.line, shape)
@@ -379,17 +396,19 @@ index 57d8a88..3bd9b1e 100644
 +                    p.kind != PageKind.BINARY && p.kind != PageKind.ALPHA -> ""
 +                    p.errors > 0 -> "Partial page · automatic conversion skipped"
 +                    p.kind == PageKind.BINARY -> PagerPayload.inspect(p.text, true)
++                    weather != null -> weather
 +                    p.text.any { it.isWhitespace() } && PagerText.readable(p.text, false) -> ""
 +                    else -> PagerPayload.inspect(p.text, false).takeUnless {
 +                        (it.startsWith("Unknown") || it.contains("No readable Unicode")) && PagerText.readable(p.text, false)
 +                    }.orEmpty()
 +                }
-+                readPage(if (result.isEmpty()) original else "$result\n\nOriginal\n$original")
++                val framing = if (p.kind == PageKind.BINARY) "\n\n${p.where}" else ""
++                readPage(if (result.isEmpty()) original else "$result$framing\n\nOriginal\n$original")
 +            }
      ) {
          // the edge glows in its color, except for tone-only pages, which have nothing to read
          Box(Modifier.width(4.dp).fillMaxHeight().background(edge).drawBehind {
-@@ -535,7 +610,7 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+@@ -535,7 +614,7 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
                          .padding(horizontal = 6.dp, vertical = 1.dp))
                  Text("  " + PAGE_TIME.get()!!.format(Date(m.at)), color = Palette.muted, fontFamily = Mono, fontSize = d.sp(10f))
                  if (r.repeats > 1) Text("  ×${r.repeats}", color = Palette.accent2, fontFamily = Mono, fontWeight = FontWeight.Black, fontSize = d.sp(10f))
@@ -398,10 +417,11 @@ index 57d8a88..3bd9b1e 100644
                  if (p.errors > 0 && p.text.isNotBlank()) Box(Modifier.padding(start = d.dp(6f))) { Pill("PARTIAL", Palette.accent2) }
                  Spacer(Modifier.weight(1f))
                  Text("${p.protocol} ${p.rate}", color = Palette.muted, fontFamily = Mono, fontSize = d.sp(10f))
-@@ -559,6 +634,10 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+@@ -559,6 +638,11 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
                          .clickable { f.hz = if (hzOn) null else m.hz }.padding(horizontal = d.dp(6f), vertical = d.dp(2f)))
              }
              val body = when {
++                weather != null -> weather
 +                p.text.isNotBlank() && p.kind == PageKind.BINARY -> "Binary data · Tap to decode"
 +                p.text.isNotBlank() && p.kind == PageKind.ALPHA && !PagerText.readable(p.text, p.errors > 0) ->
 +                    "Possible encoded data · Tap to decode"

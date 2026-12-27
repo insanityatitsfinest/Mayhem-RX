@@ -88,6 +88,8 @@ public final class PagerPayload {
     public static String inspect(String input, boolean binary) {
         if(input.length()>4096) return "Limit is 4096 characters.";
         String s=input.trim();
+        String weather=binary?null:Ambient.decode(s);
+        if(weather!=null) return weather;
         if(s.isEmpty()) return "Paste encoded text or FLEX words.";
         String[] parts=s.split("\\s+");
         if(binary || (parts.length>1 && WORD.matcher(parts[0]).matches() &&

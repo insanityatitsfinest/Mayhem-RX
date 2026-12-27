@@ -1,0 +1,77 @@
+package com.rocketgod.mayhem.core.pager;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Ambient datacast. Temperature scale and provisional icons from
+ * https://emergencyradio.org/blog/decoding-the-ghost-weather-network/
+ * Keep unknown fields unknown. Never attach the phone's calendar date to a record. */
+public final class Ambient {
+    private static final Pattern TAG = Pattern.compile("\\s*\\[\\d{1,4}\\]$");
+    private static final Pattern SHORT = Pattern.compile("~&=.[!-']|~\\+=.[!-']");
+    private static final Pattern LONG = Pattern.compile("~G1..[!-'].");
+    private static final Pattern LABEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9 .,'/-]{0,31}");
+    private static final Pattern CODE = Pattern.compile("[A-Z0-9]{2,4}");
+    private static final String[] DAYS = {"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
+
+    private static String sky(char c) {
+        switch(c) {
+            case '!': return "clear";
+            case '"': return "partly cloudy";
+            case '#': return "rain likely";
+            case '$': return "overcast or fog";
+            case '&': return "possible showers";
+            case 39: return "rain";
+            default: return "icon " + c + " unknown";
+        }
+    }
+
+    public static String decode(String raw) {
+        if (raw.length()<22 || raw.length()>4096 || raw.charAt(0)!='~') return null;
+        String s=TAG.matcher(raw.trim()).replaceFirst("").trim();
+        String label;
+        boolean extended=s.startsWith("~G1");
+        boolean combo=s.startsWith("~'=");
+        int start=0;
+        if (combo) {
+            start=s.indexOf("~+=",5);
+            if(start<7 || start>9 || !s.substring(2,5).equals(s.substring(start+2,Math.min(s.length(),start+5)))) return null;
+            label=s.substring(5,start);
+            if(!CODE.matcher(label).matches()) return null;
+        } else label="";
+        Matcher m=(extended?LONG:SHORT).matcher(s).region(start,s.length());
+        if(!m.lookingAt()) return null;
+        int off=extended ? m.end()-2 : m.end();
+        if(s.length()<off+17) return null;
+        if(!combo) {
+            label=s.substring(off+17).trim();
+            if (label.endsWith(".")) label=label.substring(0,label.length()-1).trim();
+            if(!LABEL.matcher(label).matches()) return null;
+        }
+        int day=s.charAt(start+(extended?5:4))-'!';
+        String flags=s.substring(off+12,off+17);
+        for(int i=0;i<5;i++) if(flags.charAt(i)<'!' || flags.charAt(i)>'P') return null;
+        StringBuilder body=new StringBuilder("Ambient weather · ").append(label);
+        if(!extended) {
+            char coarse=s.charAt(off), fine=s.charAt(off+1);
+            int now=3*coarse-196+fine-'@';
+            if(fine>='@' && fine<='B' && now>=-85 && now<=140)
+                body.append(" · ").append(now).append("°F");
+            else body.append(" · current unknown");
+        }
+        body.append("\nHigh / low °F · estimated");
+        int valid=0;
+        for(int i=0;i<5;i++) {
+            int pos=off+2+i*2;
+            int hi=2*s.charAt(pos)-129, lo=2*s.charAt(pos+1)-132;
+            body.append('\n').append(DAYS[(day+i)%7]).append("  ");
+            if(lo < -85 || hi > 140 || hi<lo || hi-lo>75 || s.charAt(pos)=='?' || s.charAt(pos+1)=='?')
+                body.append("unknown");
+            else { valid++; body.append(hi).append(" / ").append(lo); }
+            body.append(" · ").append(sky(flags.charAt(i)));
+        }
+        if(valid<4) return null;
+        if(combo) body.append("\nExtra fields unparsed");
+        return body.toString();
+    }
+}
