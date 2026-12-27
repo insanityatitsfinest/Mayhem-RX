@@ -1,4 +1,8 @@
-# Mayhem RX 0.21 • Android Audio extension
+# Mayhem RX 0.22 • Android Audio extension
+
+## Devices 0.22
+
+Seven additional sensor decoders in SensorExtras.kt, adapted from [rtl_433](https://github.com/merbanan/rtl_433/tree/master/src/devices) under GPL-2.0-or-later. Includes Fine Offset WN35, Ecowitt LDS01, Heatmiser PRT-W, King Height 5107WIFI, Baldr HCS706, Forever Young RTH11 and Atlantic HP 270 CH. The RTH11 requires complete frames. The listed bands are hints. Select the frequency of your sensor variant. Synthetic checks do not establish RF range.
 
 ## Devices 0.21
 

@@ -22,13 +22,13 @@ jobs:
       - name: Verify APK signature and package
         run: |
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$tools" verify --verbose --print-certs Mayhem-RX-0.21.apk
-          "$(dirname "$tools")/aapt" dump badging Mayhem-RX-0.21.apk | grep "^package: name='com.rocketgod.mayhem.rx'"
-          sha256sum Mayhem-RX-0.21.apk
+          "$tools" verify --verbose --print-certs Mayhem-RX-0.22.apk
+          "$(dirname "$tools")/aapt" dump badging Mayhem-RX-0.22.apk | grep "^package: name='com.rocketgod.mayhem.rx'"
+          sha256sum Mayhem-RX-0.22.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Mayhem-RX-0.21
-          path: Mayhem-RX-0.21.apk
+          name: Mayhem-RX-0.22
+          path: Mayhem-RX-0.22.apk
           if-no-files-found: error
 
   signing-tools:

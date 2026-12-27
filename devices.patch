@@ -94,6 +94,19 @@ index e872a70..c37c2d8 100644
          }
      }
  
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/r433/Registry.kt b/app/src/main/java/com/rocketgod/mayhem/core/r433/Registry.kt
+index 0346a72..5b4e301 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/core/r433/Registry.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/core/r433/Registry.kt
+@@ -12,7 +12,7 @@ object R433Registry {
+             REMOTES2, REMOTES3, SECPLUS, REMOTES4, SECURITY2, WEATHER2, WEATHER3, WEATHER4, GRILL,
+             ENERGY2, METERS2, OIL, REMOTES5, ENERGY3, WEATHER5, HVAC,
+             WEATHER6, THERMO4, RAIN, LIGHTING, HOMEAUTO, HOMEAUTO2, DEFERRED, HEATING,
+-            ODDMENTS, TELEMETRY, STATIONS, THERMO3, SWITCHES_FAMILY, SECURITY3, OLYMPIA, TESLA,
++            extraSensors, ODDMENTS, TELEMETRY, STATIONS, THERMO3, SWITCHES_FAMILY, SECURITY3, OLYMPIA, TESLA,
+         ).flatten()
+     }
+ }
 diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt b/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
 index 446ea44..8df6afb 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
