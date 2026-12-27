@@ -40,7 +40,7 @@ object PagerTrace {
             e.page.where==p.where && e.page.text==p.text && e.page.kind==PageKind.BINARY }
             .minByOrNull { kotlin.math.abs(it.at-at) }
         if(end!=null && kotlin.math.abs(end.at-at)<30000L) return analyze(end,scope,true)
-        if(p.where.contains("fragment start · final")) return Entry(1,at,"card",hz,0,p,p.text.length).let { analyze(it,listOf(it),true) }
+        if(p.where.contains("fragment start · final")) return Entry(1,at,"card",hz,0,p,p.text.length,"").let { analyze(it,listOf(it),true) }
         return "Fragment only · matching log unavailable. Keep logging on to assemble the message."
     }
 

@@ -13,7 +13,7 @@ fun main() {
     PagerTrace.add("multi",100L,3840000,endEntry.page)
     check(PagerTrace.forCard(endEntry.page,100L,System.currentTimeMillis()).contains("2 fragment"))
     PagerTrace.clear()
-    println("Multipart checks passed")
+    println("Multipart and card checks passed")
     PagerClip.arm(true)
     val block = ByteArray(65536) { it.toByte() }
     repeat(490) { PagerClip.feed(block,block.size,930500000L,3840000,false) }
