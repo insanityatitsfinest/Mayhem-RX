@@ -213,13 +213,55 @@ public final class ExtraRx {
         final int rate, baud;
         final double[] si=new double[8],sq=new double[8],score=new double[8];
         int clock,idx,best,count;
-        double pi,pq,peak;
+        double pi,pq,peak,outer,rotation,velocity,bias;
+        // Decision-directed carrier loop for a square 16-QAM grid. The
+        // unknown starting quadrant still has to be resolved by framing.
+        int grid(double i,double q){
+            double c=Math.cos(rotation), s=Math.sin(rotation);
+            double a=i*c+q*s, b=q*c-i*s;
+            double m=Math.max(Math.abs(a),Math.abs(b));
+            if(outer<1e-6 || m>1.9*outer)outer=m;
+            if(m>.74*outer)outer+=.1*(m-outer);
+            double scale=1.5/Math.max(1e-6,outer);
+            int x=slice(1.5+a*scale,3),y=slice(1.5+b*scale,3);
+            double error=Math.atan2(b*(x-1.5)-a*(y-1.5),a*(x-1.5)+b*(y-1.5));
+            if(count<48)return x+4*y;
+            if(trained<64){
+                trainI[trained]=i;
+                trainQ[trained++]=q;
+                if(trained==64){
+                    // Coarse offset using the fourth harmonic of the square grid.
+                    double bestPower=-1, freq=0, start=0;
+                    for(int j=-200;j<=200;j++){
+                        double sumI=0,sumQ=0;
+                        for(int n=0;n<64;n++){
+                            double t=-4*j*.001*n;
+                            double re=trainI[n], im=trainQ[n];
+                            double f=re*re-im*im, g=2*re*im;
+                            double u=g*g-f*f,v=-2*f*g;
+                            sumI+=u*Math.cos(t)-v*Math.sin(t);
+                            sumQ+=u*Math.sin(t)+v*Math.cos(t);
+                        }
+                        double power=sumI*sumI+sumQ*sumQ;
+                        if(power>bestPower){bestPower=power;freq=j*.001;start=Math.atan2(sumQ,sumI)/4;}
+                    }
+                    velocity=freq;
+                    rotation=start+64*freq+Math.rint((freq*(count-63.5)-start)/(Math.PI/2))*Math.PI/2;
+                }
+                return x+4*y;
+            }
+            velocity=Math.max(-.22,Math.min(.22,velocity+.09*error));
+            rotation=Math.IEEEremainder(rotation+velocity+.78*error,2*Math.PI);
+            return x+4*y;
+        }
         static int slice(double x,int max){
             return Math.max(0,Math.min(max,(int)Math.round(x)));
         }
         final StringBuilder recent=new StringBuilder();
         Symbols(Kind k,int rate,int baud){this.k=k;this.rate=rate;this.baud=baud;}
         double audio;
+        final double[] trainI=new double[64],trainQ=new double[64];
+        int trained;
         void put(double x,double y){
             for(int j=0;j<8;j++){si[j]+=x;sq[j]+=y;}
             clock+=8*baud;
@@ -229,14 +271,25 @@ public final class ExtraRx {
             si[idx]=sq[idx]=0;
             score[idx]+=0.06*(a*a+b*b-score[idx]);
             if(idx==best){
+                if(k==Kind.ASK4||k==Kind.ASK8){a=Math.hypot(a,b);b=0;}
                 double d=Math.atan2(b*pi-a*pq,a*pi+b*pq);
                 pi=a;pq=b;
                 peak=Math.max(peak*.9995,Math.max(Math.abs(a),Math.abs(b)));
                 double norm=Math.max(peak,1e-6);
+                if(k==Kind.ASK8||k==Kind.ASK4){
+                    if(count<48||outer<.82*peak)outer=peak;
+                    if(a>outer*(k==Kind.ASK8?.928:.833))outer+=.08*(a-outer);
+                    norm=Math.max(1e-6,outer);
+                }
+                if(k==Kind.D16){
+                    double residual=Math.IEEEremainder(d-bias,Math.PI/8);
+                    bias+=.08*residual;
+                    d-=bias;
+                }
                 int code=switch(k){
                     case ASK4 -> slice(3*a/norm,3);
                     case ASK8 -> slice(7*a/norm,7);
-                    case QAM16 -> slice(1.5+1.5*a/norm,3)+4*slice(1.5+1.5*b/norm,3);
+                    case QAM16 -> grid(a,b);
                     case PI4 -> (int)Math.round((d-Math.PI/4)*2/Math.PI)&3;
                     case D16 -> (int)Math.round(d*8/Math.PI)&15;
                     case DBPSK -> Math.abs(d)>Math.PI/2?1:0;
@@ -411,7 +464,7 @@ public final class ExtraRx {
         else if(kind==Kind.USN || kind==Kind.LSN) {
             y=side.next(i,q,kind==Kind.USN);
         } else if(kind==Kind.ASK4 || kind==Kind.ASK8){
-            symbols.put(Math.sqrt(i*i+q*q),0); y=symbols.audio;
+            symbols.put(i,q); y=symbols.audio;
         } else if(kind==Kind.PI4 || kind==Kind.D16 || kind==Kind.QAM16 || kind==Kind.DBPSK || kind==Kind.DQPSK || kind==Kind.D8PSK){
             symbols.put(i,q); y=symbols.audio;
         } else if (kind == Kind.CW || kind == Kind.CWR) {

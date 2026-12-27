@@ -1,0 +1,23 @@
+name: Upstream source inventory
+on:
+  push:
+    paths:
+      - inventory.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: RocketGod-git/mayhem-mobile
+          ref: 62962dcb16894976fddf66e43e3dd9d6513c1195
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: app/src/main/java
+      - run: python3 inventory.py upstream

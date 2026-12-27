@@ -1,4 +1,4 @@
-# Mayhem RX 0.5 • Android Audio extension
+# Mayhem RX 0.6 • Android Audio extension
 Unofficial modifications dated 2026-12-26 for RocketGod-git/mayhem-mobile 0.9.107
 https://github.com/RocketGod-git/mayhem-mobile/tree/62962dcb16894976fddf66e43e3dd9d6513c1195
 GPLv3. See LICENSE. This kit contains a patch and tests. The build downloads the original source.
@@ -47,3 +47,9 @@ Tap the sample rate in Audio for estimated signed 8-bit complex IQ storage and n
 Multi adds raw decisions for 4-ASK and 8-ASK with equally spaced amplitudes starting at zero, π/4 differential QPSK, differential 16-PSK and rectangular 16-QAM. The last two display hexadecimal symbols. QAM expects baseband aligned with the I/Q axes and repeated outer constellation points for scaling. No equalizer, packet framing or channel coding is implied. These experimental modes are tested with ideal waveforms.
 
 Capture offers compatible sample rates in MS/s, an estimate of remaining time, a low-space guard and a stop on retune or rate changes while the Capture panel is open. The estimate leaves 256 MB free and assumes no other writes. The recording path is unchanged. Monitor dropped buffers and check the saved file. A larger rate costs storage and can increase drops. Start with a short test.
+
+## 0.6 carrier recovery
+
+[Receiver field guide and detector benchmarks](RECEIVER-GUIDE.md)
+
+Added a fourth-harmonic acquisition stage and a decision-directed carrier loop for the experimental square 16-QAM detector. The D16 path now tracks residual rotation. ASK4/8 integrate complex samples before measuring amplitude. Bench.java measures synthetic symbol agreement with a fixed seed. Run with javac -d out ExtraRx.java Bench.java followed by java -cp out Bench. The separate inventory workflow lists potential upstream source files for manual review only.
