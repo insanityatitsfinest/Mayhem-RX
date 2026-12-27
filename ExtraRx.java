@@ -28,8 +28,15 @@ public final class ExtraRx {
         FSK2(5000, "Binary FSK · Center between tones"),
         FSK4(5500, "4-FSK · 1200 Hz spacing"),
         FSK8(5500, "8-FSK · 600 Hz spacing"),
-        MSK(4000, "Minimum shift keying · ±baud/4");
-        public boolean digital(){return ordinal()>=BPSK.ordinal();}
+        MSK(4000, "Minimum shift keying · ±baud/4"),
+        MORSE(250,"Morse · Center the carrier · Select WPM"),
+        RTTY(320,"ITA2 · 170 Hz shift · Center between tones"),
+        ASCII(450,"ASCII · 7 data bits · No parity · 1 stop"),
+        FAX(1400,"Radiofax · Tune assigned RF center · Lines/min"),
+        HELL(500,"Feld Hell · 122.5 pixels/s · Tune carrier");
+        public boolean reader(){return ordinal()>=MORSE.ordinal();}
+        public int defaultSpeed(){return switch(this){case MORSE->20;case ASCII->110;case RTTY->45;case FAX->120;default->122;};}
+        public boolean digital(){return ordinal()>=BPSK.ordinal() && !reader();}
         public final int cutHz;
         public final String description;
         Kind(int cutHz, String description) {
@@ -89,6 +96,21 @@ public final class ExtraRx {
                         double shift=switch(k){case FSK4->1200*((z%4)-1.5);case FSK8->600*(z-3.5);case MSK->300*(2*(z%2)-1);default->1200*(2*(z%2)-1);};
                         b+=2*Math.PI*(shift-15)/rate;theta=b;
                     }
+                }
+            }
+            if(k.reader()){
+                a=24;
+                if(k==Kind.MORSE || k==Kind.HELL){
+                    a="1010100011101110111000101010000000".charAt(n/2880)=='1'?24:0;
+                    theta=0;
+                } else {
+                    int bits=k==Kind.RTTY?5:7;
+                    int tick=(int)(t*(k==Kind.RTTY?45.45:k.defaultSpeed()));
+                    int slot=tick%(bits+3);
+                    int word=k==Kind.RTTY?new int[]{20,1,18,18,24}[(tick/(bits+3))%5]:"HELLO".charAt(tick/(bits+3)%5);
+                    boolean hi=slot==0||slot==bits+2||slot>=2&&((word>>(slot-2))&1)!=0;
+                    b+=2*Math.PI*((k==Kind.FAX?400*Math.sin(2*Math.PI*12*t):hi?85:-85)-15)/rate;
+                    theta=b;
                 }
             }
             double v = rx.next((float)(a*Math.cos(theta)), (float)(a*Math.sin(theta)));
@@ -214,7 +236,125 @@ public final class ExtraRx {
     }
     private Symbols symbols;
     private Side side;
-    public String readout(){return symbols==null?"":symbols.recent.toString();}
+    public String readout(){return reader!=null?reader.text.toString():symbols==null?"":symbols.recent.toString();}
+    /** Public broadcast / amateur readers. Input is already channel-filtered IQ. */
+    static final class Reader {
+        final Kind k;
+        final int rate, speed;
+        final boolean invert;
+        final StringBuilder text=new StringBuilder(), marks=new StringBuilder();
+        final int[] image;
+        int line, pixel;
+        double clock,accum,prevI,prevQ,freq,peak,env,phase;
+        int samples,run;
+        boolean on,figures,mark;
+        int bit=-1,word;
+        double until;
+        static final String[] MORSE={".-","-...","-.-.","-..",".","..-.","--.","....","..",".---","-.-",".-..","--","-.","---",".--.","--.-",".-.","...","-","..-","...-",".--","-..-","-.--","--..","-----",".----","..---","...--","....-",".....","-....","--...","---..","----."};
+        static final String LETTERS=" ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        static final String LTR=" E\nA SIU\rDRJNFCKTZLWHYPQOBG MXV ";
+        static final String FIG=" 3\n- '87\r$4 ,!:(5\")2#6019?& ./; ";
+        Reader(Kind k,int rate,int speed,boolean invert){
+            this.k=k;this.rate=rate;this.speed=speed;this.invert=invert;
+            image=k==Kind.FAX?new int[512*240]:k==Kind.HELL?new int[240*28]:null;
+            if(image!=null)java.util.Arrays.fill(image,0xff202020);
+        }
+        void write(char c){
+            if(c=='\r'||c=='\n')c=' ';
+            if(c==' '&&(text.length()==0||text.charAt(text.length()-1)==' '))return;
+            text.append(c);
+            if(text.length()>96)text.deleteCharAt(0);
+        }
+        void cw(boolean high){
+            double unit=rate*1.2/speed;
+            if(high!=on){
+                if(on && run>0.3*unit){
+                    if(marks.length()<7)marks.append(run<2*unit?'.':'-');
+                }
+                on=high;run=0;
+            }
+            run++;
+            if(!on && run>=2*unit && marks.length()>0){
+                int j=java.util.Arrays.asList(MORSE).indexOf(marks.toString());
+                write(j<0?'?':"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".charAt(j));
+                marks.setLength(0);
+            }
+            if(!on && run==(int)(5*unit))write(' ');
+        }
+        void serial(boolean high){
+            double period=rate/(speed==45?45.45:(double)speed);
+            int bits=k==Kind.RTTY?5:7;
+            if(bit<0){
+                if(mark&&!high){bit=0;word=0;until=period*.5;}
+            }else if(--until<=0){
+                until+=period;
+                if(bit==0&&high){bit=-1;}
+                else if(bit<=bits){
+                    if(bit>0&&high)word|=1<<(bit-1);
+                    bit++;
+                }else{
+                    if(high){
+                        if(bits==7){if(word>=32&&word<127||word==10||word==13)write((char)word);}
+                        else if(word==31||word==27)figures=word==27;
+                        else if(word!=0)write((figures?FIG:LTR).charAt(word));
+                    }
+                    bit=-1;
+                }
+            }
+            mark=high;
+        }
+        static int gray(double v){return 0xff000000|0x010101*(int)Math.min(255,Math.max(0,v*255));}
+        double put(double i,double q){
+            double power=Math.sqrt(i*i+q*q);
+            env+=(power-env)*Math.min(1,1600.0/rate);
+            peak=Math.max(env,peak*(1-0.8/rate));
+            double angle=Math.atan2(q*prevI-i*prevQ,i*prevI+q*prevQ);
+            prevI=i;prevQ=q;
+            double hz=angle*rate/(2*Math.PI);
+            freq+=Math.min(1,1800.0/rate)*(hz-freq);
+            if(k==Kind.MORSE)cw(env>Math.max(.03,peak*.45));
+            if(k==Kind.RTTY||k==Kind.ASCII)serial((freq>0)^invert);
+            if(k==Kind.FAX){
+                accum+=hz;samples++;clock+=speed*512.0;
+                if(clock>=60.0*rate){
+                    clock-=60.0*rate;
+                    double v=.5+accum/samples/800;
+                    image[line*512+pixel++]=gray(invert?1-v:v);
+                    samples=0;accum=0;
+                    if(pixel==512){pixel=0;line=(line+1)%240;}
+                }
+            }
+            if(k==Kind.HELL){
+                accum+=env;samples++;clock+=245;
+                if(clock>=rate){
+                    clock-=rate;
+                    double v=accum/samples/Math.max(.03,peak);
+                    int color=gray(invert?1-v:v);
+                    image[(13-pixel)*240+line]=color;
+                    image[(27-pixel)*240+line]=color;
+                    accum=0;samples=0;
+                    if(++pixel==14){pixel=0;line=(line+1)%240;}
+                }
+            }
+            phase+=2*Math.PI*(k==Kind.FAX?1900:700)/rate;
+            if(phase>Math.PI)phase-=2*Math.PI;
+            return i*Math.cos(phase)-q*Math.sin(phase);
+        }
+        int[] snapshot(){
+            if(image==null)return null;
+            int[] out=new int[image.length];
+            for(int y=0;y<(k==Kind.FAX?240:28);y++){
+                int w=k==Kind.FAX?512:240;
+                int src=k==Kind.FAX?(line+1+y)%240*512:y*240;
+                int split=k==Kind.FAX?0:line;
+                System.arraycopy(image,src+split,out,y*w,w-split);
+                if(split>0)System.arraycopy(image,src,out,y*w+w-split,split);
+            }
+            return out;
+        }
+    }
+    private Reader reader;
+    public int[] snapshot(){return reader==null?null:reader.snapshot();}
     private final Kind kind;
     private final double step, smoothing, alpha, beta, limit;
     private double prevI, prevQ;
@@ -224,6 +364,10 @@ public final class ExtraRx {
         this(kind,rate,pitch,1200);
     }
     public ExtraRx(Kind kind,int rate,int pitch,int baud) {
+        this(kind,rate,pitch,baud,kind.defaultSpeed(),false);
+    }
+    public ExtraRx(Kind kind,int rate,int pitch,int baud,int speedSetting,boolean reverse) {
+        if(kind.reader())reader=new Reader(kind,rate,speedSetting,reverse);
         this.kind = kind;
         if(kind.digital()) symbols=new Symbols(kind,rate,baud);
         if(kind==Kind.SAU||kind==Kind.SAL||kind==Kind.USN||kind==Kind.LSN) side=new Side();
@@ -239,7 +383,8 @@ public final class ExtraRx {
     // Returns PCM in signed 16-bit units. Output clipping stays in the shared audio path.
     public float next(float i, float q) {
         double y;
-        if(kind==Kind.USN || kind==Kind.LSN) {
+        if(reader!=null) y=reader.put(i,q);
+        else if(kind==Kind.USN || kind==Kind.LSN) {
             y=side.next(i,q,kind==Kind.USN);
         } else if(kind==Kind.DBPSK || kind==Kind.DQPSK || kind==Kind.D8PSK){
             symbols.put(i,q); y=symbols.audio;

@@ -19,6 +19,7 @@ class Check {
             if(k==ExtraRx.Kind.MPX){stereo(rate*5);continue;}
             short[] clip=ExtraRx.preview(k,700); long energy=0; for(short sample:clip) energy+=sample*sample;
             if(clip.length!=96000 || energy<10000000 || clip[0]!=0 || clip[95999]!=0) throw new AssertionError("clip");
+            if(k.reader()){reader(k,rate);continue;}
             if(k.digital()){for(int baud:new int[]{300,600,1200,2400})digital(k,rate,baud);continue;}
             if(k==ExtraRx.Kind.USN||k==ExtraRx.Kind.LSN||k==ExtraRx.Kind.SAU||k==ExtraRx.Kind.SAL){side(k,rate);continue;}
             var rx = new ExtraRx(k,rate,700);
@@ -96,5 +97,35 @@ class Check {
         }
         if(!bits.substring(bits.length()-35).contains(rx.readout())||rx.readout().length()!=32)
             throw new AssertionError(k+" "+fs+" "+baud+" "+rx.readout()+" "+bits.substring(bits.length()-35));
+    }
+    static void reader(ExtraRx.Kind k,int fs){
+        var rx=new ExtraRx(k,fs,700);
+        double phase=0;
+        for(int n=0;n<fs*3;n++){
+            double t=n/(double)fs, amp=24, hz=0;
+            if(k==ExtraRx.Kind.MORSE){
+                String pattern="1010100011101110111000101010000000";
+                int pos=(int)(t/.06);
+                if(pos>=pattern.length()||pattern.charAt(pos)=='0')amp=0;
+            }else if(k==ExtraRx.Kind.FAX) hz=t%0.5<.25?-400:400;
+            else if(k==ExtraRx.Kind.HELL) amp=(int)(t*17.5)%2==0?24:0;
+            else {
+                int bits=k==ExtraRx.Kind.RTTY?5:7;
+                int tick=(int)(t*(bits==5?45.45:110)), j=tick%(bits+3);
+                int code=bits==5?new int[]{5,16,3,27,23,19,1,31}[tick/8%8]:"RADIO ".charAt(tick/10%6);
+                hz=j==0||j==bits+2||j>1&&(code>>(j-2)&1)==1?85:-85;
+            }
+            phase+=2*PI*hz/fs;
+            rx.next((float)(amp*cos(phase)),(float)(amp*sin(phase)));
+        }
+        if(rx.snapshot()!=null){
+            int[] img=rx.snapshot();
+            long bright=java.util.Arrays.stream(img).filter(a->(a&255)>200).count();
+            long dark=java.util.Arrays.stream(img).filter(a->(a&255)<20).count();
+            if(bright<100||dark<100)throw new AssertionError(k+" "+bright+" "+dark);
+        }else{
+            String expected=k==ExtraRx.Kind.MORSE?"SOS":k==ExtraRx.Kind.RTTY?"STA123":"RADIO";
+            if(!rx.readout().contains(expected))throw new AssertionError(k+" "+rx.readout());
+        }
     }
 }

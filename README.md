@@ -1,4 +1,4 @@
-# Mayhem RX 0.3 • Android Audio extension
+# Mayhem RX 0.4 • Android Audio extension
 Unofficial modifications dated 2026-12-26 for RocketGod-git/mayhem-mobile 0.9.107
 https://github.com/RocketGod-git/mayhem-mobile/tree/62962dcb16894976fddf66e43e3dd9d6513c1195
 GPLv3. See LICENSE. This kit contains a patch and tests. The build downloads the original source.
@@ -27,7 +27,7 @@ The Analog group’s ASK and FSK are listening aids. They do not recover bits or
 
 ## 0.3 additions
 
-The five stock Audio modes remain available. Five groups each contain five extra receiver options.
+The five stock Audio modes remain available. Six groups each contain five extra receiver options.
 
 - Hi-Fi includes SAU and SAL for synchronous AM with sideband selection, USN and LSN for narrow SSB, and MPX for 19 kHz pilot-based FM stereo. MPX uses 75 µs de-emphasis and blends to mono on a weak pilot. USB stereo output is the target. Network drift correction uses mono. Try the left/right preview on headphones.
 - PSK includes BPSK, QPSK and differential two-, four- and eight-phase detectors.
@@ -35,3 +35,9 @@ The five stock Audio modes remain available. Five groups each contain five extra
 - The digital groups display 32 recent raw symbol decisions. Choose 300, 600, 1200 or 2400 baud. Eight candidate sampling phases track symbol boundaries. Noise can produce random symbols. Phase ambiguity, carrier error, unbalanced OOK, fading and clock mismatch can corrupt decisions. No protocol framing, error correction or message decoding. The synthetic audio demo uses a fixed 1200 baud.
 
 Check.java also tests stereo channel separation in both directions, upper and lower sideband rejection and symbol recovery at all four baud rates. All tests use synthetic baseband, without the Android radio front end. Verify real hardware separately.
+
+## Read and radio health in 0.4
+
+The Read group uses live filtered IQ. MORSE recognizes letters and digits at a selected speed (WPM). RTTY uses ITA2 with letters/figures shift, ASCII expects 7N1. Select the bit rate and reverse polarity if needed. These text readers assume a centered, clean signal. FAX displays the last 240 lines of a manually timed weather chart at 512 pixels per line. Use the published RF center directly, 120 lines/minute initially. HELL displays Feld Hell as a double printed strip. Both raster modes start at an arbitrary horizontal or vertical phase. There is no automatic phasing or slant correction. Sample buttons are separate audio demonstrations and do not feed the live readout.
+
+Tap the sample rate in Audio for estimated signed 8-bit complex IQ storage and navigation tips. Android 10+ also reports OS thermal status, without root. The existing Capture tool records raw samples separately. A recording preserves the signal within the sampled passband, including any encrypted waveform. It does not supply keys, reconstruct dropped samples or identify arbitrary data. Only record signals you are authorized to collect.
