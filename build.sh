@@ -18,4 +18,4 @@ cmp RxFinder.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/ui/RxFinder.
 out="$PWD"
 cd "$tmp/mobile"
 bash gradlew --no-daemon -PincludeTroll=false :app:assembleQa
-cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.9.apk"
+cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.10.apk"

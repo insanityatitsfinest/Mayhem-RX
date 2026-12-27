@@ -21,6 +21,15 @@ public class PagerCheck {
             int first = k*20/7, end = ((k+1)*20+6)/7;
             check(text.substring(0,first)+"?".repeat(end-first)+text.substring(end),words,false);
         }
-        System.out.println("103 pager checks passed");
+        String damaged = "Meeting at noon ???x #????????? tomorrow";
+        if (!PagerText.preview(damaged,true).equals("Meeting at noon [gap]x #[gap] tomorrow") ||
+            !PagerText.preview("Really???",false).equals("Really???") ||
+            !PagerText.readable(damaged,true) ||
+            !PagerText.readable("From:<test@example.org>\nSubj:Ready [42]",false) ||
+            !PagerText.readable("TEST PAGE #1234",false) ||
+            PagerText.readable("?>[9{Q^a|7}< Xy}~<R+z$?__\\\\]!",false) ||
+            PagerText.readable("AAAAAA 012345 0BA910",false) ||
+            PagerText.readable("????????????",true)) throw new AssertionError("Pager preview");
+        System.out.println("103 recovery and 8 display checks passed");
     }
 }

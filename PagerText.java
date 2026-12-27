@@ -34,4 +34,29 @@ public final class PagerText {
         while (end > 0 && Character.isWhitespace(result.charAt(end-1))) --end;
         return result.substring(0, end);
     }
+
+    private static final java.util.regex.Pattern DAMAGE =
+        java.util.regex.Pattern.compile("\\?{2,}|<…>| …$");
+    private static final java.util.regex.Pattern HEX =
+        java.util.regex.Pattern.compile("(?i)(?:[0-9a-f]{6,}\\s+){2,}[0-9a-f]{6,}");
+
+    public static String preview(String text, boolean partial) {
+        return partial ? DAMAGE.matcher(text).replaceAll("[gap]").trim() : text;
+    }
+
+    // Display hint only. Do not mutate the decoded payload or infer encryption.
+    public static boolean readable(String text, boolean partial) {
+        String s = (partial ? DAMAGE.matcher(text).replaceAll(" ") : text).trim();
+        if (s.isEmpty() || HEX.matcher(s).matches()) return false;
+        int good = 0, unusual = 0, letters = 0, spaces = 0;
+        for (int i=0; i<s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isLetterOrDigit(c)) { letters++; good++; }
+            else if (Character.isWhitespace(c)) { spaces++; good++; }
+            else if (".,:;!?-/()#@'\"&[]<>%+=_".indexOf(c)>=0) good++;
+            else unusual++;
+        }
+        return letters > 0 && good*100 >= s.length()*90 && unusual < 3 &&
+               (s.length()<36 || spaces>0 || s.contains("@") || s.contains("://"));
+    }
 }

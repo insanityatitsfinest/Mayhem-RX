@@ -40,11 +40,18 @@ fun main() {
         frame.invoke(flex)
         val header = (seq shl 11) or (if (more) 1024 else 0)
         val payload = body[0].code or (body[1].code shl 7) or (body[2].code shl 14)
-        alpha.invoke(flex,intArrayOf(header,payload),BooleanArray(2),0,1,1,123L,5,"test")
+        fun sum(x: Int) = (x and 255) + ((x ushr 8) and 255) + (x ushr 16)
+        val k = (sum(header)+sum(payload)).inv() and 1023
+        alpha.invoke(flex,intArrayOf(header or k,payload),BooleanArray(2),0,1,1,123L,5,"test")
     }
     part(0.0,3,true,"_AB")
     part(190.0,0,true,"CDE")
     part(350.0,1,false,"FGH")
-    check(pages.single().text == "ABCDEFGH")
+    check(pages.single().text == "ABCDEFGH" && pages.single().errors == 0)
+    alpha.invoke(flex,intArrayOf(3 shl 11,65 shl 7),BooleanArray(2),0,1,1,555L,5,"test")
+    check(pages.last().text == "A" && pages.last().errors > 0)
+    val valid = ((24+128+32).inv() and 1023) or (3 shl 11)
+    alpha.invoke(flex,intArrayOf(valid,65 shl 7),BooleanArray(2),0,1,1,555L,5,"test")
+    check(pages.last().errors == 0 && pages.last().repeat == 2)
     println("FLEX kept the active multipart message past 240 seconds")
 }
