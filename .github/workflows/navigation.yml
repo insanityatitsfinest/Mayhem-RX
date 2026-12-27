@@ -2,7 +2,7 @@ name: Phone navigation check
 on:
   push:
     branches: [main]
-    paths: ['checks/navigation.py', '.github/workflows/navigation.yml']
+    paths: ['checks/PagerIntegration.kt', 'checks/navigation.py', '.github/workflows/navigation.yml']
   workflow_run:
     workflows: ["Mayhem RX test build"]
     types: [completed]
@@ -64,3 +64,22 @@ jobs:
         with:
           name: navigation-screens
           path: evidence
+  pager:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git init -q mobile
+          git -C mobile fetch --depth=1 https://github.com/RocketGod-git/mayhem-mobile.git 62962dcb16894976fddf66e43e3dd9d6513c1195
+          git -C mobile checkout -q --detach FETCH_HEAD
+          git -C mobile apply "$PWD/pager.patch"
+          mkdir classes
+          javac -d classes PagerText.java PagerCheck.java
+          java -cp classes PagerCheck
+          src=mobile/app/src/main/java/com/rocketgod/mayhem/core/pager
+          kotlinc -cp classes "$src"/{FskClock,PagerBch,PagerPage,PocsagDecoder,FlexDecoder}.kt checks/PagerIntegration.kt -include-runtime -d test.jar
+          java -cp classes:test.jar PagerIntegrationKt

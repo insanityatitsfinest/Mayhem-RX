@@ -1,0 +1,50 @@
+import com.rocketgod.mayhem.core.pager.*
+
+fun main() {
+    val pages = mutableListOf<PagerPage>()
+    val sink = object : PagerSink {
+        override fun onPage(p: PagerPage) { pages.add(p) }
+    }
+    // Synthetic discriminator samples, with one uncorrectable word straddling characters.
+    val text = "THE QUICK BROWN FOX ".repeat(90) + "END"
+    val words = PagerCheck.pack(text)
+    for (baud in listOf(512,1200,2400)) {
+        pages.clear()
+        val rx = PocsagDecoder(sink, baud*20.0)
+        fun feed(word: Int) {
+            val samples = FloatArray(640) { if (word ushr (31-it/20) and 1 == 1) 1f else -1f }
+            rx.push(samples,samples.size)
+        }
+        repeat(20) { feed(0xAAAAAAAA.toInt()) }
+        feed(PocsagDecoder.SYNC)
+        feed(PagerBch.encode((123 shl 2) or 3))
+        for (i in words.indices) {
+            if ((i+1)%16 == 0) feed(PocsagDecoder.SYNC)
+            feed(PagerBch.encode(0x100000 or words[i]) xor (if (i==7) 7 else 0))
+        }
+        if ((words.size+1)%16 == 0) feed(PocsagDecoder.SYNC)
+        repeat(2) { feed(PocsagDecoder.IDLE) }
+        val p = pages.single { it.capcode == 984L }
+        check(p.errors == 1 && p.text == text.replaceRange(20,23,"???")) { "POCSAG $baud, ${p.text.take(50)} length ${p.text.length}" }
+        println("POCSAG $baud recovered the full suffix")
+    }
+    pages.clear()
+    // Exercise actual FLEX reassembly and expiry at the decoded-word boundary.
+    val flex = FlexDecoder(sink, 48000.0)
+    val clazz = flex.javaClass
+    val alpha = clazz.declaredMethods.single { it.name == "alpha" }.apply { isAccessible = true }
+    val frame = clazz.getDeclaredMethod("decodeFrame").apply { isAccessible = true }
+    val time = clazz.getDeclaredField("heardS").apply { isAccessible = true }
+    fun part(sec: Double, seq: Int, more: Boolean, body: String) {
+        time.setDouble(flex,sec)
+        frame.invoke(flex)
+        val header = (seq shl 11) or (if (more) 1024 else 0)
+        val payload = body[0].code or (body[1].code shl 7) or (body[2].code shl 14)
+        alpha.invoke(flex,intArrayOf(header,payload),BooleanArray(2),0,1,1,123L,5,"test")
+    }
+    part(0.0,3,true,"_AB")
+    part(190.0,0,true,"CDE")
+    part(350.0,1,false,"FGH")
+    check(pages.single().text == "ABCDEFGH")
+    println("FLEX kept the active multipart message past 240 seconds")
+}
