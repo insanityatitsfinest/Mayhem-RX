@@ -29,6 +29,11 @@ public final class ExtraRx {
         FSK4(5500, "4-FSK · 1200 Hz spacing"),
         FSK8(5500, "8-FSK · 600 Hz spacing"),
         MSK(4000, "Minimum shift keying · ±baud/4"),
+        ASK4(4500,"4-ASK · Even amplitude levels from zero"),
+        ASK8(4500,"8-ASK · Even amplitude levels from zero"),
+        PI4(4500,"π/4 DQPSK · Raw phase steps"),
+        D16(4500,"Differential 16-PSK · Hexadecimal phase steps"),
+        QAM16(4500,"16-QAM · Aligned axes · Hexadecimal grid index"),
         MORSE(250,"Morse · Center the carrier · Select WPM"),
         RTTY(320,"ITA2 · 170 Hz shift · Center between tones"),
         ASCII(450,"ASCII · 7 data bits · No parity · 1 stop"),
@@ -87,6 +92,15 @@ public final class ExtraRx {
                 switch(k){
                     case BPSK -> theta=Math.PI*(z%2);
                     case QPSK -> theta=Math.PI/4+Math.PI/2*(z%4);
+                    case ASK4,ASK8 -> a=4*(z%(k==Kind.ASK4?4:8));
+                    case QAM16 -> {
+                        double re=6*((sym%4)*2-3), im=6*((sym/4%4)*2-3);
+                        theta=Math.atan2(im,re);a=Math.hypot(re,im);
+                    }
+                    case PI4,D16 -> {
+                        if(n%40==0)b+=k==Kind.PI4?Math.PI/4+Math.PI/2*z:Math.PI/8*z;
+                        theta=b;
+                    }
                     case DBPSK,DQPSK,D8PSK -> {
                         if(n%40==0)b+=2*Math.PI*z/(k==Kind.DBPSK?2:k==Kind.DQPSK?4:8);
                         theta=b;
@@ -199,7 +213,10 @@ public final class ExtraRx {
         final int rate, baud;
         final double[] si=new double[8],sq=new double[8],score=new double[8];
         int clock,idx,best,count;
-        double pi,pq;
+        double pi,pq,peak;
+        static int slice(double x,int max){
+            return Math.max(0,Math.min(max,(int)Math.round(x)));
+        }
         final StringBuilder recent=new StringBuilder();
         Symbols(Kind k,int rate,int baud){this.k=k;this.rate=rate;this.baud=baud;}
         double audio;
@@ -214,7 +231,14 @@ public final class ExtraRx {
             if(idx==best){
                 double d=Math.atan2(b*pi-a*pq,a*pi+b*pq);
                 pi=a;pq=b;
+                peak=Math.max(peak*.9995,Math.max(Math.abs(a),Math.abs(b)));
+                double norm=Math.max(peak,1e-6);
                 int code=switch(k){
+                    case ASK4 -> slice(3*a/norm,3);
+                    case ASK8 -> slice(7*a/norm,7);
+                    case QAM16 -> slice(1.5+1.5*a/norm,3)+4*slice(1.5+1.5*b/norm,3);
+                    case PI4 -> (int)Math.round((d-Math.PI/4)*2/Math.PI)&3;
+                    case D16 -> (int)Math.round(d*8/Math.PI)&15;
                     case DBPSK -> Math.abs(d)>Math.PI/2?1:0;
                     case DQPSK -> (int)Math.round(d*2/Math.PI)&3;
                     case D8PSK -> (int)Math.round(d*4/Math.PI)&7;
@@ -223,9 +247,9 @@ public final class ExtraRx {
                     case FSK8 -> Math.max(0,Math.min(7,(int)Math.round(3.5+a/600)));
                     default -> a>0?1:0;
                 };
-                int levels=switch(k){case D8PSK,FSK8 -> 8;case QPSK,DQPSK,FSK4 -> 4;default -> 2;};
+                int levels=switch(k){case QAM16,D16 -> 16;case D8PSK,FSK8,ASK8 -> 8;case ASK4,PI4,QPSK,DQPSK,FSK4 -> 4;default -> 2;};
                 audio=24.0*code/(levels-1)-12;
-                recent.append((char)('0'+code));
+                recent.append(Character.forDigit(code,16));
                 if(recent.length()>32)recent.deleteCharAt(0);
             }
             idx=(idx+1)%8;
@@ -386,7 +410,9 @@ public final class ExtraRx {
         if(reader!=null) y=reader.put(i,q);
         else if(kind==Kind.USN || kind==Kind.LSN) {
             y=side.next(i,q,kind==Kind.USN);
-        } else if(kind==Kind.DBPSK || kind==Kind.DQPSK || kind==Kind.D8PSK){
+        } else if(kind==Kind.ASK4 || kind==Kind.ASK8){
+            symbols.put(Math.sqrt(i*i+q*q),0); y=symbols.audio;
+        } else if(kind==Kind.PI4 || kind==Kind.D16 || kind==Kind.QAM16 || kind==Kind.DBPSK || kind==Kind.DQPSK || kind==Kind.D8PSK){
             symbols.put(i,q); y=symbols.audio;
         } else if (kind == Kind.CW || kind == Kind.CWR) {
             y = i * Math.cos(phase) - q * Math.sin(phase);

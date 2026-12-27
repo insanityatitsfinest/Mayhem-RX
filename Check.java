@@ -72,7 +72,7 @@ class Check {
     }
     static void digital(ExtraRx.Kind k,int fs,int baud){
         var rx=new ExtraRx(k,fs,700,baud);
-        int levels=switch(k){case QPSK,DQPSK,FSK4->4;case D8PSK,FSK8->8;default->2;};
+        int levels=switch(k){case QAM16,D16->16;case ASK4,PI4,QPSK,DQPSK,FSK4->4;case ASK8,D8PSK,FSK8->8;default->2;};
         double angle=0;
         int last=-1;
         StringBuilder bits=new StringBuilder();
@@ -80,11 +80,13 @@ class Check {
         int code=0;
         for(int n=0;n<fs;n++){
             int idx=(int)((long)n*baud/fs);
-            if(idx!=last){code=rand.nextInt(levels);bits.append(code);last=idx; angle+=2*PI*code/levels;}
+            if(idx!=last){code=rand.nextInt(levels);bits.append(Character.forDigit(code,16));if(k==ExtraRx.Kind.PI4)angle+=PI/4;last=idx; angle+=2*PI*code/levels;}
             double amp=24;
             switch(k){
                 case BPSK->angle=code==1?0:PI;
                 case QPSK->angle=atan2((code&1)>0?-1:1,code>=2?-1:1);
+                case ASK4,ASK8->{angle=0;amp=code*4;}
+                case QAM16->{double x=6*(2*(code%4)-3),y=6*(2*(code/4)-3);angle=atan2(y,x);amp=hypot(x,y);}
                 case OOK->{angle=0;amp=24*code;}
                 case FSK2,FSK4,FSK8,MSK->{
                     double step=switch(k){case MSK->baud/2.0;case FSK8->600;case FSK4->1200;default->2400;};
