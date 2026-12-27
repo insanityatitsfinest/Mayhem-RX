@@ -28,8 +28,8 @@ def find(label,click=True,attribute='text'):
     print(last[-55:])
     raise AssertionError(label)
 app='com.rocketgod.mayhem.rx'
-adb('shell','wm','size','1080x2400')
-adb('shell','wm','density','420')
+adb('shell','wm','size','432x960')
+adb('shell','wm','density','160')
 adb('install','-g','-r','Mayhem-RX-0.11.apk')
 def launch():
     adb('shell','am','start','-W','-n',app+'/com.rocketgod.mayhem.MainActivity')
