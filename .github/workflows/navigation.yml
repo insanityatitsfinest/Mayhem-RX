@@ -1,0 +1,53 @@
+name: Phone navigation check
+on:
+  workflow_run:
+    workflows: ["Mayhem RX test build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source:
+        description: QA run ID with version 0.8
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  phone:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.id >= 52031526296)
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.source || github.event.workflow_run.id }}
+          name: Mayhem-RX-0.8
+      - name: Allow runner access to its virtual Android device
+        run: |
+          sudo chown "$USER" /dev/kvm
+      - name: Start Android 14 and check the finder
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager 'system-images;android-34;google_apis;x86_64' 'emulator' 'platform-tools'
+          echo no | avdmanager create avd -n rx -k 'system-images;android-34;google_apis;x86_64' -f
+          emulator -avd rx -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > /tmp/emulator.log 2>&1 &
+          timeout 180 adb wait-for-device || { tail -50 /tmp/emulator.log; exit 1; }
+          for i in {1..80}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 checks/navigation.py || { adb logcat -d -b crash | tail -70; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: navigation-screens
+          path: evidence

@@ -1,0 +1,59 @@
+"""Exercise the installed QA build using only emulator UI Automator and adb."""
+import re,subprocess,time,xml.etree.ElementTree as ET
+from pathlib import Path
+def adb(*args):
+    return subprocess.check_output(['adb',*map(str,args)],timeout=40)
+def screen(name):
+    Path('evidence').mkdir(exist_ok=True)
+    Path('evidence/'+name+'.png').write_bytes(adb('exec-out','screencap','-p'))
+def find(label,click=True,attribute='text'):
+    last=[]
+    for _ in range(4):
+        time.sleep(1)
+        try:
+            adb('shell','uiautomator','dump','/sdcard/window.xml')
+            nodes=list(ET.fromstring(adb('exec-out','cat','/sdcard/window.xml')).iter('node'))
+        except (subprocess.SubprocessError,ET.ParseError):continue
+        last=[x.get('text') for x in nodes if x.get('text')]
+        for node in nodes:
+            if node.get(attribute,'').casefold()!=label.casefold():continue
+            a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
+            if click:adb('shell','input','tap',(a+c)//2,(b+d)//2)
+            print('PASS',label,flush=True)
+            return
+    screen('problem')
+    print(last[:45])
+    raise AssertionError(label)
+app='com.rocketgod.mayhem.test'
+adb('install','-r','Mayhem-RX-0.8.apk')
+def launch():
+    adb('shell','am','start','-W','-n',app+'/com.rocketgod.mayhem.MainActivity')
+    time.sleep(5)
+launch()
+screen('start')
+find('Find')
+find('Search tools and protocols',attribute='content-desc')
+adb('shell','input','text','morse')
+find('Morse to text',False)
+adb('shell','input','keyevent','4')
+time.sleep(1)
+screen('search')
+find('Pin Morse to text',attribute='content-desc')
+find('Morse to text')
+find('Browse  ›',False)
+screen('receiver')
+find('Browse  ›')
+find('Pinned')
+find('Morse to text',False)
+screen('pinned')
+find('Close')
+find('Find')
+find('Recent')
+find('Morse to text',False)
+adb('shell','am','force-stop',app)
+launch()
+find('Find')
+find('Pinned')
+find('Morse to text',False)
+find('Unpin Morse to text',attribute='content-desc')
+print('Finder, mode switch, recent list and saved pins passed')
