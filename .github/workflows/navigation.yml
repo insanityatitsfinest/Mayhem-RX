@@ -1,5 +1,8 @@
 name: Phone navigation check
 on:
+  push:
+    branches: [main]
+    paths: ['checks/navigation.py', '.github/workflows/navigation.yml']
   workflow_run:
     workflows: ["Mayhem RX test build"]
     types: [completed]
@@ -14,7 +17,7 @@ permissions:
   actions: read
 jobs:
   phone:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.id >= 52031526296)
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.id >= 52031526296)
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -24,7 +27,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ inputs.source || github.event.workflow_run.id }}
+          run-id: ${{ inputs.source || github.event.workflow_run.id || 52031526296 }}
           name: Mayhem-RX-0.8
       - name: Allow runner access to its virtual Android device
         run: |
@@ -34,9 +37,19 @@ jobs:
           set -eu
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager 'system-images;android-34;google_apis;x86_64' 'emulator' 'platform-tools'
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          export ANDROID_USER_HOME="$HOME/.android"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n rx -k 'system-images;android-34;google_apis;x86_64' -f
-          emulator -avd rx -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > /tmp/emulator.log 2>&1 &
-          timeout 180 adb wait-for-device || { tail -50 /tmp/emulator.log; exit 1; }
+          find "$HOME" -name rx.ini -print
+          if [ ! -f "$ANDROID_AVD_HOME/rx.ini" ]; then
+            avdfile=$(find "$HOME" -name rx.ini -print -quit)
+            test -n "$avdfile"
+            export ANDROID_AVD_HOME="$(dirname "$avdfile")"
+          fi
+          emulator -list-avds | grep -w rx
+          emulator -avd rx -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot > /tmp/emulator.log 2>&1 &
+          timeout 70 adb wait-for-device || { tail -50 /tmp/emulator.log; exit 1; }
           for i in {1..80}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
