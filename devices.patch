@@ -1,0 +1,120 @@
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/r433/Device.kt b/app/src/main/java/com/rocketgod/mayhem/core/r433/Device.kt
+index 7ce26ec..58b6006 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/core/r433/Device.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/core/r433/Device.kt
+@@ -426,12 +426,12 @@ fun slice(p: PulseData, d: RDevice, account: Account): Int = when (d.modulation)
+ 
+ class R433Result(val dev: RDevice, val data: R433Data)
+ 
+-/** Why bursts that looked real were thrown away, for the "almost heard something" line. */
++/** One outcome per completed sensor pulse train, across both detector paths. */
+ class R433Stats {
+     var bursts = 0; var ook = 0; var fsk = 0; var decoded = 0
+-    /** Transmissions a decoder claimed but whose checksum failed: a device in range, too weak to read. */
++    /** No enabled decoder emitted a result and at least one failed an integrity check. */
+     var badChecksum = 0
+-    /** Which protocols those near misses belonged to, and how many each. */
++    /** Candidate names only. Each can occur once per rejected train and totals can overlap. */
+     val near = LinkedHashMap<String, Int>()
+ }
+ 
+@@ -442,8 +442,7 @@ class R433(devices: List<RDevice>? = null) {
+ 
+     fun run(fskBurst: Boolean, pulses: PulseData): List<R433Result> {
+         val out = ArrayList<R433Result>()
+-        stats.bursts++
+-        if (fskBurst) stats.fsk++ else stats.ook++
++        val failed = HashSet<String>()
+         for (dev in devices) {
+             if ((dev.modulation >= FSK_DEMOD_MIN_VAL) != fskBurst) continue
+             var raw = ""
+@@ -452,12 +451,21 @@ class R433(devices: List<RDevice>? = null) {
+                 // the bits as they came off the air, before a decoder inverts or unmasks them in place
+                 raw = (0 until bits.numRows).filter { bits.bitsPerRow[it] != 0 }.joinToString("/") { "{${bits.bitsPerRow[it]}}${bits.rowHex(it)}" }
+                 val n = try { dev.decode(dev, bits, ctx) } catch (_: Throwable) { 0 }   // a decoder that throws must not take the receiver with it
+-                if (n == DECODE_FAIL_MIC) { stats.badChecksum++; stats.near[dev.name] = (stats.near[dev.name] ?: 0) + 1 }
++                if (n == DECODE_FAIL_MIC && !dev.disabled) failed.add(dev.name)
+                 bits.clear()
+                 if (n > 0) n else 0
+             }
+         }
+-        stats.decoded += out.size
++        val matches = out.count { !it.dev.disabled }
++        synchronized(stats) {
++            stats.bursts++
++            if (fskBurst) stats.fsk++ else stats.ook++
++            stats.decoded += matches
++            if (matches == 0 && failed.isNotEmpty()) {
++                stats.badChecksum++
++                for (name in failed) stats.near[name] = (stats.near[name] ?: 0) + 1
++            }
++        }
+         return out
+     }
+ }
+diff --git a/app/src/main/java/com/rocketgod/mayhem/core/r433/R433Processor.kt b/app/src/main/java/com/rocketgod/mayhem/core/r433/R433Processor.kt
+index e872a70..c37c2d8 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/core/r433/R433Processor.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/core/r433/R433Processor.kt
+@@ -45,6 +45,7 @@ data class R433Report(
+     val channels: Int = 0, val followed: Int = 0,
+     /** The Z-Wave channels inside the span, MHz. */
+     val zwave: List<Double> = emptyList(),
++    val queueDrops: Long = 0,
+ )
+ 
+ /** One line about a protocol, for the list of everything the receiver can recognize. */
+@@ -165,7 +166,13 @@ class R433Processor : IqProcessor {
+     val report: StateFlow<R433Report> = _report.asStateFlow()
+ 
+     // Decoding runs beside the DSP thread; if it ever falls behind, the oldest work is dropped rather than queued forever.
+-    private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64), { r -> Thread(r, "r433").apply { isDaemon = true } }, ThreadPoolExecutor.DiscardOldestPolicy())
++    private val queueDrops = java.util.concurrent.atomic.AtomicLong()
++    private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64), { r -> Thread(r, "r433").apply { isDaemon = true } }, java.util.concurrent.RejectedExecutionHandler { task, pool ->
++        if (!pool.isShutdown) {
++            if (pool.queue.poll() != null) queueDrops.incrementAndGet()
++            pool.execute(task)
++        }
++    })
+ 
+     /** A completed rtl_433 burst from the channel being read: copied (the buffer is reused) and decoded on the worker. */
+     private val sink: BurstFn = { fsk, pulses ->
+@@ -247,8 +254,12 @@ class R433Processor : IqProcessor {
+             lastStats = now
+             val (noise, trigger) = slots[0].pd.levels()
+             val s = radio.stats
+-            _report.value = R433Report(s.bursts, s.ook, s.fsk, s.decoded + keysDecoded + zw.frames, s.badChecksum, HashMap(s.near), heard.size, radio.devices.size, noise, trigger, span(),
+-                channels.active(), channels.opened, zw.listening())
++            val listening = zw.listening()
++            _report.value = synchronized(s) {
++                R433Report(s.bursts, s.ook, s.fsk, s.decoded + keysDecoded + zw.frames, s.badChecksum,
++                    HashMap(s.near), _devices.value.size, radio.devices.size, noise, trigger, span(),
++                    channels.active(), channels.opened, listening, queueDrops.get())
++            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt b/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
+index 446ea44..8df6afb 100644
+--- a/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
++++ b/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
+@@ -129,7 +129,7 @@ fun DevicesScreen(accent: Color) {
+         // the card keeps its height; the waterfall and the device cards split the rest evenly
+         share = true, noVisual = !wf,
+         face = {
+-            FreqCard(accent, tag = "DEVICES", title = if (rep.span > 0) "${rep.protocols} PROTOCOLS · ${rep.decoded} DECODED" else "KEYS · REMOTES · SENSORS",
++            FreqCard(accent, tag = "DEVICES", title = if (rep.span > 0) "${rep.decoded} MATCHES" else "KEYS · REMOTES · SENSORS",
+                 freq = freq, meter = level / 40f, left = "SIGNAL +%.0f dB".format(level), right = if (rep.span > 0) "${rep.followed} bursts followed" else "listening",
+                 lamp = {
+                     when {
+@@ -156,8 +156,8 @@ fun DevicesScreen(accent: Color) {
+                 val lo = (freq - rep.span / 2) / 1e6; val hi = (freq + rep.span / 2) / 1e6
+                 Text("WATCHING %.2f–%.2f MHz".format(lo, hi) + (if (rep.zwave.isNotEmpty()) " · Z-WAVE ${rep.zwave.joinToString(", ") { "%.2f".format(java.util.Locale.US, it) }}" else "") + (if (rep.channels > 0) " · TUNED TO ${rep.channels} BURST${if (rep.channels == 1) "" else "S"} NOW" else ""),
+                     color = Palette.ink, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = d.sp(10f), letterSpacing = 1.sp)
+-                Text("${rep.followed} bursts followed · ${rep.decoded} decoded · ${rep.protocols} sensor protocols and every car key and remote run on each" +
+-                    (if (rep.badChecksum > 0) " · ${rep.badChecksum} near misses" else ""), color = Palette.muted, fontFamily = Mono, fontSize = d.sp(9.5f))
++                Text("${rep.protocols} sensor protocols · ${rep.badChecksum} of ${rep.bursts} pulse trains failed integrity checks" +
++                    (if (rep.queueDrops > 0) " · Queue full, ${rep.queueDrops} tasks dropped" else ""), color = Palette.muted, fontFamily = Mono, fontSize = d.sp(9.5f))
+             } else Text("listening…", color = Palette.muted, fontFamily = Mono, fontSize = d.sp(10f))
+             switcher(Modifier.fillMaxWidth())
+         }

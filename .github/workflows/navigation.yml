@@ -2,7 +2,7 @@ name: Phone navigation check
 on:
   push:
     branches: [main]
-    paths: ['checks/PagerIntegration.kt', 'checks/navigation.py', '.github/workflows/navigation.yml']
+    paths: ['devices.patch', 'checks/DeviceIntegration.kt', 'checks/PagerIntegration.kt', 'checks/navigation.py', '.github/workflows/navigation.yml']
   workflow_run:
     workflows: ["Mayhem RX test build"]
     types: [completed]
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: QA run ID with version 0.20
+        description: QA run ID with version 0.21
         required: true
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ inputs.source || github.event.workflow_run.id }}
-          name: Mayhem-RX-0.20
+          name: Mayhem-RX-0.21
       - name: Allow runner access to its virtual Android device
         run: |
           sudo chown "$USER" /dev/kvm
@@ -84,3 +84,7 @@ jobs:
           kotlinc -cp classes "$src"/{FskClock,PagerBch,PagerPage,PocsagDecoder,FlexDecoder,PagerChannelRx}.kt PagerClip.kt PagerTrace.kt checks/PagerIntegration.kt -include-runtime -d test.jar
           java -cp classes:test.jar PagerIntegrationKt
           python3 -c 'import json; data=json.load(open("trace-test.json")); assert len(data["pages"])==2 and data["pages"][0]["baud"]==3200'
+          git -C mobile apply --whitespace=nowarn "$PWD/devices.patch"
+          radio=mobile/app/src/main/java/com/rocketgod/mayhem/core/r433
+          kotlinc "$radio"/{Bits,Device}.kt checks/DeviceIntegration.kt -include-runtime -d devices.jar
+          java -jar devices.jar

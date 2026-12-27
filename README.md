@@ -1,4 +1,8 @@
-# Mayhem RX 0.20 • Android Audio extension
+# Mayhem RX 0.21 • Android Audio extension
+
+## Devices 0.21
+
+The sensor integrity count is per completed pulse train across the wide and narrow detectors. A train counts once only if an enabled decoder failed an integrity check and no enabled decoder emitted a result. Noise can trigger this check. Channel openings, protocol matches and distinct devices are separate counts. Queue warnings count discarded worker tasks, including non-sensor work.
 
 ## Pager 0.20
 
