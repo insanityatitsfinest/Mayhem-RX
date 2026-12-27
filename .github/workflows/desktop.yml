@@ -1,0 +1,20 @@
+name: Offline decoder checks
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends wsjtx python3-scipy
+      - run: |
+          jt9 --help || true
+          /usr/bin/python3 desktop/test_hf.py
