@@ -19,7 +19,18 @@ In Audio, tap Browse and choose a mode. CW and CWR turn a centered carrier into 
 Play synthetic signal produces local test audio independently of USB input. Mute the live receiver first if connected. Several modes deliberately reproduce the same two reference tones. Preview bypasses the live front-end filter, squelch and meter.
 
 ## Build
-Run Mayhem RX test build under Actions. The workflow uploads the QA APK to the run. It publishes no release. The runner uses a fresh debug key so later builds may require uninstalling the previous QA build. The package com.rocketgod.mayhem.test is separate from the store app.
+Mayhem RX 0.11 starts a separate install under com.rocketgod.mayhem.rx (version code 111). Keep earlier Mayhem Test installs if you need their data. Only the locally release-signed APK is for regular use. Actions artifacts use disposable QA certificates and cannot update a release install.
+
+### Release updates
+
+Keep the package ID and increase VERSION_CODE in build.sh on each release. Keep the original signing key and password private, outside the checkout. Never regenerate them for an update. Use JDK 21 and Google's com.android.tools.build:apksig:8.7.3. Check the QA APK SHA-256 against the build log, then run the local signer. Substitute the matching version and file paths.
+
+```sh
+java -cp /path/to/apksig.jar checks/SignRx.java qa/Mayhem-RX-0.11.apk Mayhem-RX-0.11.apk /private/Mayhem-RX-release.p12 /private/Mayhem-RX-keystore-password.txt
+```
+
+The signer checks the release certificate fingerprint and verifies APK signature schemes v2 and v3. Deliver only the output APK. The Android signing certificate SHA-256 is 5399a81c3fa737d491ad920e3816233360bfce0ad4dc0b77cbce728fc99fbeaf.
+
 For local builds use Bash, Git, JDK 21 and Android SDK 37 with ANDROID_HOME set and licenses accepted. Run bash build.sh. For manual integration use git apply --whitespace=nowarn /path/to/audio.patch on the pinned revision. The patch includes both new source files. Do not add them twice.
 
 ## Verification
