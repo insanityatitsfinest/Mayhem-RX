@@ -1,4 +1,4 @@
-# Mayhem RX 0.6 • Android Audio extension
+# Mayhem RX 0.7 • Android Audio extension
 Unofficial modifications dated 2026-12-26 for RocketGod-git/mayhem-mobile 0.9.107
 https://github.com/RocketGod-git/mayhem-mobile/tree/62962dcb16894976fddf66e43e3dd9d6513c1195
 GPLv3. See LICENSE. This kit contains a patch and tests. The build downloads the original source.
@@ -27,7 +27,7 @@ The Analog group’s ASK and FSK are listening aids. They do not recover bits or
 
 ## 0.3 additions
 
-The five stock Audio modes remain available. Seven groups each contain five extra receiver options.
+The five stock Audio modes remain available. Ten groups each contain five extra receiver options.
 
 - Hi-Fi includes SAU and SAL for synchronous AM with sideband selection, USN and LSN for narrow SSB, and MPX for 19 kHz pilot-based FM stereo. MPX uses 75 µs de-emphasis and blends to mono on a weak pilot. USB stereo output is the target. Network drift correction uses mono. Try the left/right preview on headphones.
 - PSK includes BPSK, QPSK and differential two-, four- and eight-phase detectors.
@@ -53,3 +53,9 @@ Capture offers compatible sample rates in MS/s, an estimate of remaining time, a
 [Receiver field guide and detector benchmarks](RECEIVER-GUIDE.md)
 
 Added a fourth-harmonic acquisition stage and a decision-directed carrier loop for the experimental square 16-QAM detector. The D16 path now tracks residual rotation. ASK4/8 integrate complex samples before measuring amplitude. Bench.java measures synthetic symbol agreement with a fixed seed. Run with javac -d out ExtraRx.java Bench.java followed by java -cp out Bench. The separate inventory workflow lists potential upstream source files for manual review only.
+
+## 0.7 additional receiver profiles
+
+- Pulse adds 4-PAM, absolute 8-PSK, half-symbol offset QPSK and two discriminator-based Gaussian FSK/MSK monitors. These monitors assume centered baseband and use smoothing and symbol integration. They are not maximum-likelihood sequence decoders.
+- Grid adds 16-APSK (4+12 points with zero ring offsets and 2.85 radius ratio) and rectangular 32/64/128/256-QAM. Two hexadecimal digits per grid decision. The extended grid modes require aligned axes, stable gain and outer levels. The 32/128 modes are rectangular, not cross constellations. No DVB frame decoder is implied.
+- Signals adds independent-sideband audio on a stereo USB receiver, FM DTMF, CCIR and ZVEI-1 five-tone symbol readers and WWV subcarrier pulse classification. WWV shows binary decisions and markers, not a validated UTC timestamp. CCIR and ZVEI-1 output raw tone labels with no address interpretation. Tone frequencies checked against the [multimon-ng project](https://github.com/EliasOenal/multimon-ng). WWV reference from [NIST](https://www.nist.gov/pml/time-and-frequency-division/time-distribution/radio-station-wwv/wwv-and-wwvh-digital-time-code).

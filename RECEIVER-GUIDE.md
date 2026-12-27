@@ -1,4 +1,4 @@
-# Mayhem RX 0.6 | HackRF receiver field guide
+# Mayhem RX 0.7 | HackRF receiver field guide
 
 This guide covers the [Android extension](https://github.com/insanityatitsfinest/Mayhem-RX) built against [Mayhem Mobile 0.9.107](https://github.com/RocketGod-git/mayhem-mobile/tree/62962dcb16894976fddf66e43e3dd9d6513c1195). The build downloads that revision, applies the patch and compiles the QA variant. The original app and web, iOS and desktop distributions remain separate. Status labels distinguish implemented functions, upstream claims and future work. No field-performance claims are based on the phone or a live radio.
 

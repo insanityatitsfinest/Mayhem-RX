@@ -14,4 +14,4 @@ cmp RxPreview.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/ui/RxPrevie
 out="$PWD"
 cd "$tmp/mobile"
 bash gradlew --no-daemon -PincludeTroll=false :app:assembleQa
-cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.6.apk"
+cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.7.apk"

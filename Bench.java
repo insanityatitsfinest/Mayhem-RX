@@ -57,7 +57,7 @@ class Bench {
         return 100.0*matched/total;
     }
     public static void main(String[] args){
-        for(var k:ExtraRx.Kind.values())if(k.digital()){
+        for(var k:ExtraRx.Kind.values())if(k.digital() && !k.extended()){
             System.out.printf(java.util.Locale.ROOT,"| %s | %.1f%% | %.1f%% | %.1f%% |%n", k,accuracy(k,0,0),accuracy(k,0,2),accuracy(k,25,2));
         }
     }

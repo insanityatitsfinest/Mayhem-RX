@@ -17,9 +17,11 @@ class Check {
         }
         for(int rate:new int[]{48000,50000,51200}) for(var k:ExtraRx.Kind.values()){
             if(k==ExtraRx.Kind.MPX){stereo(rate*5);continue;}
+            if(k.monitor()){monitor(k,rate);continue;}
             short[] clip=ExtraRx.preview(k,700); long energy=0; for(short sample:clip) energy+=sample*sample;
             if(clip.length!=96000 || energy<10000000 || clip[0]!=0 || clip[95999]!=0) throw new AssertionError("clip");
             if(k.reader()){reader(k,rate);continue;}
+            if(k.extended()){for(int b:new int[]{300,600,1200,2400})extended(k,rate,b);continue;}
             if(k.digital()){for(int baud:new int[]{300,600,1200,2400})digital(k,rate,baud);continue;}
             if(k==ExtraRx.Kind.USN||k==ExtraRx.Kind.LSN||k==ExtraRx.Kind.SAU||k==ExtraRx.Kind.SAL){side(k,rate);continue;}
             var rx = new ExtraRx(k,rate,700);
@@ -129,5 +131,67 @@ class Check {
             String expected=k==ExtraRx.Kind.MORSE?"SOS":k==ExtraRx.Kind.RTTY?"STA123":"RADIO";
             if(!rx.readout().contains(expected))throw new AssertionError(k+" "+rx.readout());
         }
+    }
+    static void extended(ExtraRx.Kind k,int fs,int baud){
+        var rx=new ExtraRx(k,fs,700,baud);
+        int[] codes=new RandomStream(baud,k.levels()).data;
+        StringBuilder expected=new StringBuilder();
+        double phase=0;
+        for(int j:codes){
+            if(k.levels()>16)expected.append(Character.forDigit(j>>4,16));
+            expected.append(Character.forDigit(j&15,16));
+        }
+        for(int n=0;n<fs;n++){
+            double u=(double)n*baud/fs;
+            int j=codes[(int)u];
+            double x=0,y=0;
+            switch(k){
+                case PAM4 -> x=8*(2*j-3);
+                case PSK8 -> {x=20*cos(j*PI/4);y=20*sin(j*PI/4);}
+                case OQPSK -> {x=j>=2?-16:16;y=(codes[(int)max(0,u-.5)]&1)!=0?-16:16;}
+                case APSK -> {double r=j<4?10:28.5, a=j<4?j*PI/2:(j-4)*PI/6; x=r*cos(a);y=r*sin(a);}
+                case GFSK,GMSK -> {
+                    double f=0,w=0;
+                    for(int t=-8;t<=8;t++){
+                        double g=exp(-.5*pow(t/2.2,2));
+                        f+=g*(2*codes[(int)max(0,min(baud-1,u+t*.1))]-1);w+=g;
+                    }
+                    phase+=2*PI*f/w*(k==ExtraRx.Kind.GMSK?baud/4.0:1200)/fs;
+                    x=24*cos(phase);y=24*sin(phase);
+                }
+                default -> {int width=k.width();x=2*(2*(j%width)-width+1);y=2*(2*(j/width)-k.levels()/width+1);}
+            }
+            rx.next((float)x,(float)y);
+        }
+        String tail=expected.substring(expected.length()-40);
+        if(!tail.contains(rx.readout())||rx.readout().length()!=32)throw new AssertionError(k+" "+fs+" "+baud+" "+tail+" "+rx.readout());
+    }
+    static final class RandomStream{
+        final int[] data;
+        RandomStream(int n,int levels){data=new java.util.Random(45).ints(n,0,levels).toArray();}
+    }
+    static void monitor(ExtraRx.Kind k,int rate){
+        var rx=new ExtraRx(k,rate,700);
+        double phase=0, wanted=0, leak=0;
+        for(int n=0;n<rate*3;n++){
+            double t=n/(double)rate,w=2*PI*t;
+            int idx=(int)(t*5)%5;
+            if(k==ExtraRx.Kind.WWV){
+                rx.next((float)(24+(t%1<.2+.3*(int)t?6*sin(w*100):0)),0);
+            }else if(k==ExtraRx.Kind.ISB){
+                double a=t<1?900:-1700;
+                rx.next((float)(20*cos(w*a)),(float)(20*sin(w*a)));
+                if(t%1>.1){wanted+=pow(t<1?rx.upper:rx.lower,2);leak+=pow(t<1?rx.lower:rx.upper,2);}
+            }else{
+                double tone=k==ExtraRx.Kind.DTMF?.5*(sin(w*770)+sin(w*1336)):
+                    sin(w*(k==ExtraRx.Kind.CCIR?new int[]{1124,1197,1275,1358,1446}:new int[]{1060,1160,1270,1400,1530})[idx]);
+                phase+=2*PI*(t*5%1<.7?1500*tone:0)/rate;
+                rx.next((float)(24*cos(phase)),(float)(24*sin(phase)));
+            }
+        }
+        if(k==ExtraRx.Kind.ISB){if(!(wanted>1000*leak))throw new AssertionError("ISB");}
+        else if(!rx.readout().contains(k==ExtraRx.Kind.WWV?"01P":k==ExtraRx.Kind.DTMF?"555":"12345"))
+            throw new AssertionError(k+" "+rx.readout());
+        if(ExtraRx.preview(k,700).length!=(k==ExtraRx.Kind.ISB?192000:96000))throw new AssertionError(k);
     }
 }
