@@ -23,10 +23,23 @@ jobs:
         run: |
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tools" verify --verbose --print-certs Mayhem-RX-0.11.apk
-          "$(dirname "$tools")/aapt" dump badging Mayhem-RX-0.11.apk | grep "^package: name='com.rocketgod.mayhem.test'"
+          "$(dirname "$tools")/aapt" dump badging Mayhem-RX-0.11.apk | grep "^package: name='com.rocketgod.mayhem.rx'"
           sha256sum Mayhem-RX-0.11.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Mayhem-RX-0.11
           path: Mayhem-RX-0.11.apk
           if-no-files-found: error
+
+  signing-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Android open source APK signing library
+        run: |
+          curl -fsSL --retry 3 https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.7.3/apksig-8.7.3.jar -o apksig.jar
+          sha256sum apksig.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apksig
+          path: apksig.jar
+          retention-days: 1
