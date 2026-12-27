@@ -15,6 +15,9 @@ def find(label,click=True,attribute='text'):
             nodes=list(ET.fromstring(adb('exec-out','cat','/sdcard/window.xml')).iter('node'))
         except (subprocess.SubprocessError,ET.ParseError):continue
         last=[x.get('text') for x in nodes if x.get('text')]
+        if "UPDATE AVAILABLE" in last and "SKIP" in last and label != "SKIP":
+            find("SKIP")
+            continue
         for node in nodes:
             if label.casefold() not in [s.strip().casefold() for s in node.get(attribute,'').split('\n')]:continue
             a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
@@ -57,3 +60,15 @@ find('Pinned')
 find('Morse to text',False)
 find('Unpin Morse to text',attribute='content-desc')
 print('Finder, mode switch, recent list and saved pins passed')
+find('Close')
+find('Find')
+find('Search tools and protocols',attribute='content-desc')
+adb('shell','input','text','pagers')
+find('Pagers',False)
+if b'mInputShown=true' in adb('shell','dumpsys','input_method'):adb('shell','input','keyevent','4')
+find('Pagers')
+find('TEXT',False)
+screen('pager')
+find('ALL 0')
+find('TEXT')
+print('Pager opened and feed filters switched')
