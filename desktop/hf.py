@@ -89,7 +89,7 @@ def main():
         p.error('Select an aligned UTC slot')
     audio=extract(a.capture,a.dial,a.skip,slots.get(a.mode,a.seconds))
     a.out.mkdir(parents=True,exist_ok=False)
-    wav=a.out/t.strftime('%y%m%d_%H%M.wav' if a.mode=='wspr' else '%y%m%d_%H%M%S.wav')
+    wav=a.out/t.strftime('%y%m%d_%H%M.wav' if a.mode in ('wspr','jt9','jt65','q65') else '%y%m%d_%H%M%S.wav')
     save(audio,wav)
     if a.mode!='wav':
         result=decode(wav,a.mode,a.dial)

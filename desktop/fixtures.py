@@ -33,7 +33,7 @@ def generate(mode,command):
         path=base/'test.c8'
         np.stack([z.real,z.imag],axis=1).round().astype('i1').tofile(path)
         path.with_suffix('.txt').write_text('sample_rate=24000\ncenter_frequency=14000000\nformat=c8\n')
-        wav=base/('261226_1200.wav' if mode=='wspr' else '261226_120000.wav')
+        wav=base/('261226_1200.wav' if mode in ('wspr','jt9','jt65','q65') else '261226_120000.wav')
         save(extract(path,14000000,0,slots[mode]),wav)
         result=decode(wav,mode,14000000)
         print('FIXTURE',mode,repr(result[:480]))
@@ -45,4 +45,4 @@ if __name__=='__main__':
             if generate(mode,cmd):passed.append(mode)
         except Exception as e: print('FIXTURE',mode,'unavailable',repr(e))
     print('Signals decoded:',passed)
-    if not passed:raise SystemExit('No fixture decoded')
+    if set(passed)!=set(examples):raise SystemExit('Missing reference messages')
