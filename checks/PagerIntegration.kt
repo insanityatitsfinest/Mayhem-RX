@@ -116,6 +116,17 @@ fun main() {
         } else check(result.text.isEmpty())
     }
     check(paired > 0)
+    val binaryMethod = clazz.declaredMethods.single { it.name == "binary" }.apply { isAccessible = true }
+    val control = (190 shl 13) or 128
+    val octet = 65 or (0x1fff shl 8)
+    val binaryHeader = (3 shl 13) or ((96 + sum(control) + sum(octet)).inv() and 4095)
+    for (flip in 0..1) {
+        binaryMethod.invoke(flex,intArrayOf(binaryHeader xor flip,control,octet),BooleanArray(3),0,1,2,99L,PageKind.BINARY,"test")
+        val bin = pages.last()
+        check(bin.errors == flip)
+        check(bin.where.contains(if (flip == 0) "1 payload bytes · S8 pass" else "K12 fail"))
+    }
+    println("FLEX binary checks passed")
     println("FLEX paired candidates=$paired")
     println("FLEX three-bit patterns recovered=$recoveredCount ambiguous=$uncertainCount")
     println("FLEX kept the active multipart message past 240 seconds")

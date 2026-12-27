@@ -26,7 +26,7 @@ index b1f72ff..5cac04a 100644
              val partial = if (p.errors > 0) " PARTIAL" else ""
              val text = if (p.text.isNotEmpty()) ": ${p.text}" else ""
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
-index 6baf65e..20aec0a 100644
+index 6baf65e..3ce0c75 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 @@ -177,6 +177,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
@@ -217,17 +217,68 @@ index 6baf65e..20aec0a 100644
          }
          return sb.toString()
      }
-@@ -375,7 +452,12 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -375,7 +452,63 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
          for (k in from until len) { if (sb.isNotEmpty()) sb.append(' '); if (bad[mw + k]) lost++; sb.append(if (bad[mw + k]) "??????" else "%06X".format(w[mw + k])) }
          // a binary page that is mostly lost words is noise: it goes out empty, so the feed can hide it
          val n = len - from
 -        emit(cap, kind, if (n <= 0 || lost * 2 > n) "" else sb.toString(), where, lost)
 +        // Keep framing separate from the packed bytes for later format identification.
 +        fun word(i: Int) = if (bad[i]) "??????" else "%06X".format(w[i])
-+        val meta = if (kind != PageKind.BINARY) where else
-+            "$where · header " + word(hdr) + (if (first) " " + word(mw) else "")
 +        val damaged = bad[hdr] || (first && bad[mw])
-+        emit(cap, kind, if (n <= 0 || lost * 2 > n) "" else sb.toString(), meta, lost + if (damaged) 1 else 0, trace = if (kind == PageKind.BINARY) traceWords(hdr,mw,len,bad,"unchecked") else "")
++        if (kind != PageKind.BINARY) {
++            emit(cap, kind, if (n <= 0 || lost * 2 > n) "" else sb.toString(), where, lost + if (damaged) 1 else 0)
++            return
++        }
++        // MC68175 tables A-4 to A-6. Include the control word and end fill in K.
++        val h = w[hdr]
++        var total = groups(h and 4095.inv())
++        for (k in 0 until len) total += groups(w[mw+k])
++        val check = when {
++            damaged || lost > 0 -> "incomplete"
++            (total.inv() and 4095) == (h and 4095) -> "pass"
++            else -> "fail"
++        }
++        val more = h and 4096 != 0
++        val meta = buildString {
++            append(where).append(" · header ").append(word(hdr))
++            if (first) append(" ").append(word(mw))
++            append(" · K12 ").append(check)
++            if (check == "pass") {
++                append(" · message ").append(h ushr 15)
++                append(" · fragment ").append(if (first) "start" else ((h ushr 13) and 3).toString())
++                append(if (more) " · continued" else " · final")
++                if (first) {
++                    val width = ((w[mw] ushr 4) and 15).let { if (it == 0) 16 else it }
++                    append(" · ").append(width).append(" bits per unit")
++                    if (width == 8 && !more && n > 0) {
++                        val last = w[mw+len-1]
++                        val transition = if (last ushr 20 == 0) last else last xor 0x1fffff
++                        val fill = Integer.numberOfLeadingZeros(transition) - 11
++                        val bits = n * 21 - fill
++                        if (bits > 0 && bits % 8 == 0) {
++                            var count = 0
++                            var acc = 0
++                            var sum = 0
++                            var left = bits / 8
++                            for (k in from until len) {
++                                acc = acc or (w[mw+k] shl count)
++                                count += 21
++                                while (count >= 8 && left > 0) {
++                                    sum += acc and 255
++                                    acc = acc ushr 8
++                                    count -= 8
++                                    left--
++                                }
++                            }
++                            append(" · ").append(bits / 8).append(" payload bytes · S8 ")
++                            append(if ((sum.inv() and 255) == (w[mw] ushr 13)) "pass" else "mismatch")
++                        }
++                    }
++                }
++            }
++        }
++        emit(cap, kind, if (n <= 0 || lost * 2 > n) "" else sb.toString(), meta,
++            lost + if (damaged || check == "fail") 1 else 0, trace = traceWords(hdr,mw,len,bad,check))
      }
  
      /**
