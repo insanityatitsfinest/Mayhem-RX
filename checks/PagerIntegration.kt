@@ -1,6 +1,18 @@
 import com.rocketgod.mayhem.core.pager.*
 
 fun main() {
+    PagerClip.arm(true)
+    val block = ByteArray(65536) { it.toByte() }
+    repeat(490) { PagerClip.feed(block,block.size,930500000L,3840000,false) }
+    PagerClip.trigger(929620000L,PagerPage("FLEX","6400",1L,PageKind.BINARY,"012345"),"test")
+    val clip = checkNotNull(PagerClip.saved)
+    clip.write(java.io.File("test.zip").outputStream())
+    java.util.zip.ZipFile("test.zip").use { zip ->
+        check(zip.getEntry("capture.cu8").size == 32000000L && zip.size()==3)
+    }
+    PagerClip.clear()
+    check(PagerClip.saved==null)
+    println("IQ buffer and ZIP checks passed")
     val pages = mutableListOf<PagerPage>()
     val sink = object : PagerSink {
         override fun onPage(p: PagerPage) { pages.add(p) }

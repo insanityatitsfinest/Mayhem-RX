@@ -283,10 +283,18 @@ index 6baf65e..3ce0c75 100644
  
      /**
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/PagerEngine.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/PagerEngine.kt
-index 9c9831d..7f5cd8e 100644
+index 9c9831d..a9f4576 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/pager/PagerEngine.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/PagerEngine.kt
-@@ -323,7 +323,9 @@ object PagerEngine {
+@@ -194,6 +194,7 @@ object PagerEngine {
+ 
+     fun onIq(buf: ByteArray, len: Int, rate: Int, centerHz: Long) {
+         if (!running) return
++        PagerClip.feed(buf,len,centerHz,rate,restart)
+         val t = now()
+         if (restart || centerHz != center || rate != rateHz) {
+             // a retune ends every receiver, so no whole copy can come now: what was waiting is shown as it is
+@@ -323,7 +324,9 @@ object PagerEngine {
      private fun newSlot(hz: Long, t: Long): Slot {
          lateinit var slot: Slot
          val rx = PagerChannelRx(hz, object : PagerSink {

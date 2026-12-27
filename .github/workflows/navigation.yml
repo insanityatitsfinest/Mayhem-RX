@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: QA run ID with version 0.15
+        description: QA run ID with version 0.16
         required: true
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ inputs.source || github.event.workflow_run.id }}
-          name: Mayhem-RX-0.15
+          name: Mayhem-RX-0.16
       - name: Allow runner access to its virtual Android device
         run: |
           sudo chown "$USER" /dev/kvm
@@ -81,6 +81,6 @@ jobs:
           javac -d classes PagerText.java Ambient.java PagerPayload.java PagerCheck.java
           java -cp classes PagerCheck
           src=mobile/app/src/main/java/com/rocketgod/mayhem/core/pager
-          kotlinc -cp classes "$src"/{FskClock,PagerBch,PagerPage,PocsagDecoder,FlexDecoder}.kt PagerTrace.kt checks/PagerIntegration.kt -include-runtime -d test.jar
+          kotlinc -cp classes "$src"/{FskClock,PagerBch,PagerPage,PocsagDecoder,FlexDecoder,PagerChannelRx}.kt PagerClip.kt PagerTrace.kt checks/PagerIntegration.kt -include-runtime -d test.jar
           java -cp classes:test.jar PagerIntegrationKt
           python3 -c 'import json; data=json.load(open("trace-test.json")); assert len(data["pages"])==2 and data["pages"][0]["baud"]==3200'

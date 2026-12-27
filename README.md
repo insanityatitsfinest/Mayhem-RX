@@ -1,4 +1,8 @@
-# Mayhem RX 0.15 • Android Audio extension
+# Mayhem RX 0.16 • Android Audio extension
+
+## Pager 0.16
+
+S24 Ultra and other Android USB hosts need no root. In multi-channel Pagers open LOG → IQ. Arm for issues or the next page. Leave logging enabled. Return to IQ to replay the captured channel or save a private ZIP. Disarm and erase releases the clip. Capture is optional and retains the latest 32 MB of unsigned interleaved IQ until one trigger, about 4.17 seconds at 3.84 MS/s. A retune resets the buffer. Replay may miss earlier sync or fragments. The archive contains the entire received span, including unrelated signals, plus page contents and radio settings. Only capture authorized signals.
 
 ## Pager 0.15
 

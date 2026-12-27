@@ -13,6 +13,7 @@ object RxTraceRadio {
             "centerHz=${freqHz.value} lna=${radioLna.value} vga=${radioVga.value} amp=${radioAmp.value} " +
                 "ppm=${ppm.value} agc=${agc.value} extraBaud=${PagerBands.extra} levelDb=${levelDb.value} channelDbfs=${power ?: "unavailable"} discriminatorHz=$outRate"
         }
+        if (mode == "multi") PagerClip.trigger(hz,page,settings)
         PagerTrace.add(mode, hz, rate, page, settings)
     }
 }

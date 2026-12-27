@@ -27,6 +27,7 @@ import com.rocketgod.mayhem.core.SdrEngine
 import com.rocketgod.mayhem.core.pager.PagerBands
 import com.rocketgod.mayhem.core.pager.PagerEngine
 import com.rocketgod.mayhem.core.pager.PagerTrace
+import com.rocketgod.mayhem.core.pager.PagerClip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +59,8 @@ internal fun PagerLogButton(accent: Color) {
 private fun LogReview(accent: Color, close: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    var clips by remember { mutableStateOf(false) }
+    if (clips) ClipReview(accent) { clips=false }
     var records by remember { mutableStateOf(PagerTrace.snapshot()) }
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var bodies by remember { mutableStateOf(false) }
@@ -89,6 +92,7 @@ private fun LogReview(accent: Color, close: () -> Unit) {
     LogWindow({ if (pending == null) close() }) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Pager log",fontSize=20.sp,color=Palette.ink,modifier=Modifier.weight(1f))
+            LogAction("IQ",accent,pending==null) { clips=true }
             LogAction("Close",accent,pending==null,close)
         }
         Text("Snapshot · ${records.size}/300 in memory · " + if(running) "logging" else "paused",color=Palette.muted,fontSize=12.sp)
@@ -192,6 +196,65 @@ internal fun PagerBandButton(accent: Color, multi: Boolean) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ClipReview(accent: Color, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(PagerClip.status) }
+    var result by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while(true) {
+            info=PagerClip.status
+            kotlinx.coroutines.delay(350)
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val shot = PagerClip.saved
+        if (uri != null && shot != null) scope.launch {
+            busy=true
+            result=withContext(Dispatchers.IO) {
+                try {
+                    checkNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).use { shot.write(it) }
+                    "Saved IQ and page diagnostics"
+                } catch(e: Exception) { "Save failed. Choose another location." }
+            }
+            busy=false
+        }
+    }
+    LogWindow({ if(!busy) close() }) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Pager IQ",color=accent,fontSize=21.sp,modifier=Modifier.weight(1f))
+            LogAction("Close",accent,!busy,close)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Multi-channel Pagers · logging must be on. Arm before the page arrives. Capture stops after one trigger. Closing this panel leaves it armed.",color=Palette.ink)
+            Text("For authorized signals only. Up to 32 MB in RAM. The ZIP includes the full radio span and page contents. Keep it private.",color=Palette.muted)
+            Spacer(Modifier.height(16.dp))
+            Text(if(busy) "Processing…" else info,color=accent)
+            if(!busy && info=="Off") {
+                LogAction("Arm for issues",accent,PagerTrace.enabled) { PagerClip.arm(true); info=PagerClip.status }
+                LogAction("Arm for next page",accent,PagerTrace.enabled) { PagerClip.arm(false); info=PagerClip.status }
+            }
+            if(!busy && PagerClip.saved!=null) {
+                LogAction("Replay locally",accent) {
+                    val shot=PagerClip.saved
+                    busy=true
+                    scope.launch {
+                        result=withContext(Dispatchers.Default) {
+                            try { shot?.replay() ?: "Clip unavailable" } catch(e: Exception) { "Replay failed" }
+                        }
+                        busy=false
+                    }
+                }
+                LogAction("Save private ZIP",accent) { save.launch("Mayhem-IQ-${System.currentTimeMillis()}.zip") }
+            }
+            if(info!="Off") LogAction("Disarm and erase",accent,!busy) { PagerClip.clear(); info=PagerClip.status; result="" }
+            Text(result,color=Palette.ink)
         }
     }
 }
