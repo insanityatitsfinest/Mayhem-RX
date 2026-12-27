@@ -40,6 +40,11 @@ public class PagerCheck {
             !PagerPayload.inspect("000000",true).contains("No readable") ||
             !PagerPayload.inspect("FF80",false).contains("No readable") ||
             !PagerPayload.inspect("x".repeat(4097),false).contains("Limit")) throw new AssertionError("payload");
+        String bundle = "~<!12!JBXSXPWPVRWSA(###TSTJBXSXPWPVRWSA(###ABC";
+        if (!Ambient.decode(bundle).contains("ABC") || !Ambient.decode(bundle).contains("Day 5") ||
+            Ambient.decode(bundle.substring(0,bundle.length()-1))!=null ||
+            PagerText.readable("12345?@e8=JzX3b@c22e23>xwbc@d77?af52",false) ||
+            !PagerText.readable("** TEST PAGE ** SAMPLE STATUS OK",false)) throw new AssertionError("bundle and data");
         String shortPage = "~&=-&JBXSXPWPVRWSA(###TST [54]";
         String forecast = PagerPayload.inspect(shortPage,false);
         if (!forecast.contains("28°F") || !forecast.contains("Sat  47 / 34") ||

@@ -57,6 +57,10 @@ public final class PagerText {
             else if (".,:;!?-/()#@'\"&[]<>%+=_".indexOf(c)>=0) good++;
             else unusual++;
         }
+        if (spaces==0 && s.length()>=32 && !s.contains("://") &&
+            !s.matches("[\\w.+%-]+@[\\w.-]+\\.[A-Za-z]{2,}")) return false;
+        if (spaces>=2 && unusual>=3 && s.replace("*","").matches("[\\p{L}\\p{N}\\s.,:;!?/()#@'&%+=_-]+")
+            && letters*2>s.length()) return true;
         return letters > 0 && good*100 >= s.length()*90 && unusual < 3 &&
                (s.length()<36 || spaces>0 || s.contains("@") || s.contains("://"));
     }

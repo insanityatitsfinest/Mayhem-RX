@@ -44,6 +44,19 @@ public final class Ambient {
             }
             return reports.toString();
         }
+        // Bundles have a six-character prefix and fixed-width station blocks.
+        // Do not assign calendar days from an unverified bundle header.
+        if (s.startsWith("~<!") && s.length()>=46 && (s.length()-6)%20==0 && s.length()<=646) {
+            StringBuilder out=new StringBuilder("Weather bundle · provisional · days in transmission order");
+            for(int i=6;i<s.length();i+=20) {
+                String block=s.substring(i,i+20);
+                if(!block.substring(17).matches("[A-Z]{3}") || !block.substring(12,17).matches("[!-P]{5}")) return null;
+                String report=forecast(block,0,block.substring(17),-1,false,false);
+                if(report==null) return null;
+                out.append("\n\n").append(report);
+            }
+            return out.toString();
+        }
         String label;
         boolean extended=s.startsWith("~G1");
         boolean combo=s.startsWith("~'=");
@@ -64,6 +77,10 @@ public final class Ambient {
             if(!LABEL.matcher(label).matches()) return null;
         }
         int day=s.charAt(start+(extended?5:4))-'!';
+        return forecast(s,off,label,day,extended,combo);
+    }
+
+    private static String forecast(String s,int off,String label,int day,boolean extended,boolean combo) {
         String flags=s.substring(off+12,off+17);
         for(int i=0;i<5;i++) if(flags.charAt(i)<'!' || flags.charAt(i)>'P') return null;
         StringBuilder body=new StringBuilder("Ambient weather · ").append(label);
@@ -79,7 +96,7 @@ public final class Ambient {
         for(int i=0;i<5;i++) {
             int pos=off+2+i*2;
             int hi=2*s.charAt(pos)-129, lo=2*s.charAt(pos+1)-132;
-            body.append('\n').append(DAYS[(day+i)%7]).append("  ");
+            body.append('\n').append(day<0 ? "Day "+(i+1) : DAYS[(day+i)%7]).append("  ");
             if(lo < -85 || hi > 140 || hi<lo || hi-lo>75 || s.charAt(pos)=='?' || s.charAt(pos+1)=='?')
                 body.append("unknown");
             else { valid++; body.append(hi).append(" / ").append(lo); }

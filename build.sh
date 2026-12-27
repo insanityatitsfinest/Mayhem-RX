@@ -20,9 +20,9 @@ cmp RxFinder.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/ui/RxFinder.
 out="$PWD"
 cd "$tmp/mobile"
 # Independent Android identity, side by side with Mayhem Test and the upstream build.
-sed -i 's/applicationIdSuffix = ".test"/applicationIdSuffix = ".rx"/; s/versionNameSuffix = "-test"/versionNameSuffix = "-rx"/; s/versionName = "0.9.107"/versionName = "0.14"/' app/build.gradle.kts
+sed -i 's/applicationIdSuffix = ".test"/applicationIdSuffix = ".rx"/; s/versionNameSuffix = "-test"/versionNameSuffix = "-rx"/; s/versionName = "0.9.107"/versionName = "0.15"/' app/build.gradle.kts
 sed -i 's/Mayhem Test/Mayhem RX/' app/src/qa/res/values/strings.xml
 sed -i '/AppUpdates.check(this)/d' app/src/main/java/com/rocketgod/mayhem/MainActivity.kt
-export VERSION_CODE=114
+export VERSION_CODE=115
 bash gradlew --no-daemon -PincludeTroll=false :app:assembleQa
-cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.14.apk"
+cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.15.apk"

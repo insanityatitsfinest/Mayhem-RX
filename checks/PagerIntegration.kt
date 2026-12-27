@@ -100,6 +100,23 @@ fun main() {
         }
     }
     check(recoveredCount > 0 && uncertainCount > 0 && recoveredCount + uncertainCount == 4960)
+    val second = 66 or (67 shl 7) or (68 shl 14)
+    val first = (65 shl 7) or (65 shl 14)
+    fun sum(d: Int) = (d and 255) + ((d ushr 8) and 255) + (d ushr 16)
+    val pairHeader = (3 shl 11) or ((24 + sum(first) + sum(second)).inv() and 1023)
+    var paired = 0
+    for (mask in 0..28) {
+        raw[1] = PagerBch.flexWord(first) xor 7
+        raw[2] = PagerBch.flexWord(second) xor (7 shl mask)
+        alpha.invoke(flex,intArrayOf(pairHeader,0,0),booleanArrayOf(false,true,true),0,1,2,30000L+mask,5,"test")
+        val result = pages.last()
+        if (result.errors == 0) {
+            check(result.text == "AABCD" && result.where.contains("BCH+K"))
+            paired++
+        } else check(result.text.isEmpty())
+    }
+    check(paired > 0)
+    println("FLEX paired candidates=$paired")
     println("FLEX three-bit patterns recovered=$recoveredCount ambiguous=$uncertainCount")
     println("FLEX kept the active multipart message past 240 seconds")
 }

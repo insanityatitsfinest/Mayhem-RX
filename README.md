@@ -1,4 +1,8 @@
-# Mayhem RX 0.14 • Android Audio extension
+# Mayhem RX 0.15 • Android Audio extension
+
+## Pager 0.15
+
+The live FLEX receiver checks up to two uncertain payload words against BCH and K. A unique match is a candidate and can still be wrong. Original radio words remain available in LOG. Weather bundles now show each station separately with estimated temperatures and relative forecast days.
 
 ## Pager 0.14
 

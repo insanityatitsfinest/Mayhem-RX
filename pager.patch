@@ -26,7 +26,7 @@ index b1f72ff..5cac04a 100644
              val partial = if (p.errors > 0) " PARTIAL" else ""
              val text = if (p.text.isNotEmpty()) ": ${p.text}" else ""
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
-index 6baf65e..79eb787 100644
+index 6baf65e..20aec0a 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/FlexDecoder.kt
 @@ -177,6 +177,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
@@ -37,31 +37,25 @@ index 6baf65e..79eb787 100644
          if (bad[0]) return
          val biw = w[0]
          if (biw == 0 || biw == 0x1FFFFF || !checksumOk(biw)) return
-@@ -210,6 +211,23 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -210,6 +211,17 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
  
      /** The current phase's words: how many bits the check fixed (0-2), [SOFT] if soft decoding brought it back. */
      private var fix = IntArray(WORDS)
 +    private var phaseRaw = IntArray(WORDS)
 +
-+    // For one uncorrectable word, enumerate all BCH codewords at distance three.
-+    // Each is reachable by flipping one bad bit then correcting the remaining two.
-+    // Reject ambiguity even if one answer looks more like English.
-+    private fun recoverWithK(raw: Int, required: Int): Int? {
-+        var answer: Int? = null
++    // One bit flip plus BCH(2) reaches every codeword exactly three bits away.
++    private fun triples(raw: Int): Set<Int> {
++        val answers = linkedSetOf<Int>()
 +        for (bit in 0 until 32) {
 +            val candidate = PagerBch.correct(raw xor (1 shl bit)) ?: continue
-+            if (Integer.bitCount(candidate xor raw) != 3) continue
-+            val data = PagerBch.flexData(candidate)
-+            if (groups(data) != required) continue
-+            if (answer != null && answer != data) return null
-+            answer = data
++            if (Integer.bitCount(candidate xor raw) == 3) answers.add(PagerBch.flexData(candidate))
 +        }
-+        return answer
++        return answers
 +    }
  
      private fun page(w: IntArray, bad: BooleanArray, j: Int, cap: Long, long: Boolean, where: String) {
          val viw = w[j]
-@@ -248,20 +266,36 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -248,20 +260,36 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
          }
      }
  
@@ -102,28 +96,40 @@ index 6baf65e..79eb787 100644
      private val seen = ArrayList<Seen>()
  
      /**
-@@ -292,6 +326,20 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -292,6 +320,32 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
              for (d in words) s += groups(d)
              return (s.inv() and 0x3FF) == (h and 0x3FF)
          }
 +        var repaired = false
-+        if (type == T_ALPHA && known && fix[hdr] < 2 && gone.count { it } == 1 &&
-+            fixed.none { it >= 2 }) {
-+            val at = gone.indexOf(true)
-+            var sum = groups(h and 0x3FF.inv())
-+            for (k in words.indices) if (k != at) sum += groups(words[k])
-+            val d = recoverWithK(phaseRaw[mw + at], (h.inv() - sum) and 1023)
-+            if (d != null) {
-+                words[at] = d
-+                gone[at] = false
-+                repaired = kOk()
-+                if (repaired) recovered++ else gone[at] = true
++        if (type == T_ALPHA && known && fix[hdr] < 2 && gone.any { it }) {
++            // Only vary an erased word or a soft decision adjacent to an erasure.
++            // Keep all hard decisions fixed. Never rank candidates by apparent readability.
++            val suspect = words.indices.filter { gone[it] || fixed[it] == SOFT }
++            if (suspect.size in 1..2 && suspect.all { gone[it] ||
++                    (it > 0 && gone[it-1]) || (it+1 < len && gone[it+1]) }) {
++                var sum = groups(h and 0x3FF.inv())
++                for (k in words.indices) if (k !in suspect) sum += groups(words[k])
++                val a = suspect.first()
++                val b = suspect.getOrNull(1)
++                val right = if (b == null) setOf(0) else triples(phaseRaw[mw + b])
++                val matches = mutableListOf<Pair<Int, Int>>()
++                for (x in triples(phaseRaw[mw + a])) for (y in right) {
++                    if (((sum + groups(x) + groups(y)).inv() and 1023) == (h and 1023))
++                        matches.add(x to y)
++                }
++                matches.singleOrNull()?.let { (x, y) ->
++                    words[a] = x
++                    gone[a] = false
++                    if (b != null) { words[b] = y; gone[b] = false }
++                    repaired = kOk()
++                    if (repaired) recovered++
++                }
 +            }
 +        }
          if (!kOk()) {
              val lostNear = BooleanArray(len) { (it > 0 && gone[it - 1]) || (it + 1 < len && gone[it + 1]) }
              val anyGone = gone.any { it }
-@@ -304,13 +352,15 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -304,13 +358,15 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
          if (known && first && more == 0 && len > 0) {
              val s = seen.firstOrNull { it.cap == cap && it.type == type && it.n == n && it.words.size == len &&
                  (0 until len).none { k -> !it.gone[k] && !gone[k] && it.words[k] != words[k] } }
@@ -141,7 +147,7 @@ index 6baf65e..79eb787 100644
              }
          }
          // the characters
-@@ -323,24 +373,45 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -323,24 +379,45 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
              if (gone[k]) { repeat(if (sigWord) 2 else 3) { chars += LOST }; lostWords++; continue }
              for (s in (if (sigWord) intArrayOf(7, 14) else intArrayOf(0, 7, 14))) chars += (d ushr s) and 0x7F
          }
@@ -191,7 +197,7 @@ index 6baf65e..79eb787 100644
          s.expectF = (frag + 1) % 3
          if (more == 0) { streams.remove(key); finish(s, "", complete = true) }
      }
-@@ -348,8 +419,8 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -348,8 +425,8 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
      /** Send a fragmented page: whole when its last piece came, unfinished (marked [CUT]) when the hold ran out. */
      private fun finish(s: Stream, tail: String, complete: Boolean) {
          val errors = s.errors + (if (!complete) 1 else 0)
@@ -202,7 +208,7 @@ index 6baf65e..79eb787 100644
      }
  
      /** Characters to text: ETX and NUL are fill (dropped at the end, '?' between); a lost word's slots are '?'. Spaces are
-@@ -360,7 +431,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -360,7 +437,7 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
          while (end >= 0 && (chars[end] == 0x03 || chars[end] == 0x00)) end--
          for (k in 0..end) {
              val c = chars[k]
@@ -211,7 +217,7 @@ index 6baf65e..79eb787 100644
          }
          return sb.toString()
      }
-@@ -375,7 +446,12 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
+@@ -375,7 +452,12 @@ class FlexDecoder(private val sink: PagerSink, fs: Double) {
          for (k in from until len) { if (sb.isNotEmpty()) sb.append(' '); if (bad[mw + k]) lost++; sb.append(if (bad[mw + k]) "??????" else "%06X".format(w[mw + k])) }
          // a binary page that is mostly lost words is noise: it goes out empty, so the feed can hide it
          val n = len - from
@@ -386,7 +392,7 @@ index ca4df6e..37a3bc7 100644
          fun looksLikeText(s: String): Boolean {
              if (s.isEmpty()) return false
 diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
-index 57d8a88..efc34e7 100644
+index 57d8a88..b9d99da 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
 @@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
@@ -643,7 +649,7 @@ index 57d8a88..efc34e7 100644
 +                val badge = when {
 +                    m.alert -> "⚠ CALL-OUT"
 +                    weather != null -> "WEATHER"
-+                    p.where.endsWith("BCH+K") -> "REPAIRED"
++                    p.where.endsWith("BCH+K") -> "CANDIDATE"
 +                    else -> p.kind.label
 +                }
                  Text(badge, color = if (m.alert) Color.White else edge, fontFamily = Mono, fontWeight = FontWeight.Black, fontSize = d.sp(10f), letterSpacing = 1.sp,
