@@ -8,12 +8,6 @@ fun main() {
     check(PagerTrace.analyze(endEntry,listOf(startEntry,endEntry)).contains("S8 passed · 2 fragment"))
     check(PagerTrace.analyze(endEntry,listOf(endEntry)).contains("Missing"))
     check(PagerTrace.analyze(endEntry,listOf(startEntry.copy(hz=99L),endEntry)).contains("Missing"))
-    check(PagerTrace.forCard(endEntry.page,100L,2L).contains("Fragment only"))
-    PagerTrace.add("multi",100L,3840000,startEntry.page)
-    PagerTrace.add("multi",100L,3840000,endEntry.page)
-    check(PagerTrace.forCard(endEntry.page,100L,System.currentTimeMillis()).contains("2 fragment"))
-    PagerTrace.clear()
-    println("Multipart and card checks passed")
     PagerClip.arm(true)
     val block = ByteArray(65536) { it.toByte() }
     repeat(490) { PagerClip.feed(block,block.size,930500000L,3840000,false) }
@@ -180,4 +174,10 @@ fun main() {
     println("FLEX paired candidates=$paired")
     println("FLEX three-bit patterns recovered=$recoveredCount ambiguous=$uncertainCount")
     println("FLEX kept the active multipart message past 240 seconds")
+    check(PagerTrace.forCard(endEntry.page,100L,2L).contains("Fragment only"))
+    PagerTrace.add("multi",100L,3840000,startEntry.page)
+    PagerTrace.add("multi",100L,3840000,endEntry.page)
+    check(PagerTrace.forCard(endEntry.page,100L,System.currentTimeMillis()).contains("2 fragment"))
+    PagerTrace.clear()
+    println("Multipart and card checks passed")
 }
