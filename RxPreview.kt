@@ -18,6 +18,8 @@ internal fun RxPreview(kind: ExtraRx.Kind, pitch: Int, accent: Color) {
         Text(when {
             playing -> "Stop preview"
             failed -> "Audio unavailable · Retry"
+            kind == ExtraRx.Kind.MPX -> "Check stereo · Left then right"
+            kind.digital() -> "Play sample · 1200 Bd · 2 s"
             else -> "Play synthetic signal · 2 s"
         }, color = accent)
     }
@@ -29,7 +31,7 @@ internal fun RxPreview(kind: ExtraRx.Kind, pitch: Int, accent: Color) {
                 val track = AudioTrack.Builder()
                     .setAudioFormat(AudioFormat.Builder().setSampleRate(48000)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setChannelMask(if (kind == ExtraRx.Kind.MPX) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO).build())
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .setBufferSizeInBytes(pcm.size * 2).build()
                 try {

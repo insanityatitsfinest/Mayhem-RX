@@ -1,10 +1,10 @@
-# Mayhem RX 0.2 • Android Audio extension
+# Mayhem RX 0.3 • Android Audio extension
 Unofficial modifications dated 2026-12-26 for RocketGod-git/mayhem-mobile 0.9.107
 https://github.com/RocketGod-git/mayhem-mobile/tree/62962dcb16894976fddf66e43e3dd9d6513c1195
 GPLv3. See LICENSE. This kit contains a patch and tests. The build downloads the original source.
 
 ## Audio controls
-Select the second or third row in Audio. CW and CWR turn a centered carrier into a tone with selectable pitch from 500 to 900 Hz. A carrier 80 Hz above center gives 780 and 620 Hz respectively at the 700 Hz setting. SAM uses a phase-locked carrier for synchronous AM. DSB uses a Costas loop for double-sideband suppressed-carrier signals. Tune both close to center. AMN uses envelope detection with a narrower 5.2 kHz channel. Select any original mode to leave the extension. The dial and bookmarks use AM as the base mode. The extra selection is temporary and is cleared on band changes and receiver reconfiguration.
+In Audio, choose a group and then a mode. CW and CWR turn a centered carrier into a tone with selectable pitch from 500 to 900 Hz. A carrier 80 Hz above center gives 780 and 620 Hz respectively at the 700 Hz setting. SAM uses a phase-locked carrier for synchronous AM. DSB uses a Costas loop for double-sideband suppressed-carrier signals. Tune both close to center. AMN uses envelope detection with a narrower 5.2 kHz channel. Select any original mode to leave the extension. Bookmarks use WFM for MPX and AM for other extensions. The extra selection is temporary and is cleared on band changes and receiver reconfiguration.
 Play synthetic signal produces local test audio independently of USB input. Mute the live receiver first if connected. Several modes deliberately reproduce the same two reference tones. Preview bypasses the live front-end filter, squelch and meter.
 
 ## Build
@@ -15,7 +15,7 @@ For local builds use Bash, Git, JDK 21 and Android SDK 37 with ANDROID_HOME set 
 javac -d out ExtraRx.java Check.java && java -cp out Check
 Checks synthetic reference tone recovery at 48000, 50000 and 51200 Hz and preview duration, energy and endpoints. Verified patch application against pinned versions of the modified files. Android compilation, UI, playback and physical SDR reception still require testing. On device check each preview with no USB input, switch modes during playback, then test retuning and sample-rate changes with a known bench signal. Check return to original modes and squelch.
 
-## Third row in 0.2
+## Analog group
 
 - PM tracks a slowly drifting carrier and plays the residual phase. Large deviations can wrap.
 - FMN uses an 8 kHz channel for low-deviation FM.
@@ -23,4 +23,15 @@ Checks synthetic reference tone recovery at 48000, 50000 and 51200 Hz and previe
 - ASK including OOK plays the AC component of envelope changes.
 - FSK plays the instantaneous frequency changes as audio.
 
-ASK and FSK are listening aids. They do not recover bits or decode protocols. These are receive-only additions. Live input and preview share the detectors. The previews use clean synthetic samples. The tests cover 30 mode and sample-rate combinations plus ASK and FSK transitions. The upstream Android project is fetched at build time. Edit the patch along with any changes to the two mirrored source files.
+The Analog group’s ASK and FSK are listening aids. They do not recover bits or decode protocols. These are receive-only additions. Live input and preview share the detectors. The previews use clean synthetic samples. The tests cover 30 mode and sample-rate combinations plus ASK and FSK transitions. The upstream Android project is fetched at build time. Edit the patch along with any changes to the two mirrored source files.
+
+## 0.3 additions
+
+The five stock Audio modes remain available. Five groups each contain five extra receiver options.
+
+- Hi-Fi includes SAU and SAL for synchronous AM with sideband selection, USN and LSN for narrow SSB, and MPX for 19 kHz pilot-based FM stereo. MPX uses 75 µs de-emphasis and blends to mono on a weak pilot. USB stereo output is the target. Network drift correction uses mono. Try the left/right preview on headphones.
+- PSK includes BPSK, QPSK and differential two-, four- and eight-phase detectors.
+- Keying includes OOK, binary FSK, 4-FSK, 8-FSK and MSK. MSK uses a frequency discriminator with symbol integration. Tune to the center. FSK4 and FSK8 assume 1200 and 600 Hz spacing respectively.
+- The digital groups display 32 recent raw symbol decisions. Choose 300, 600, 1200 or 2400 baud. Eight candidate sampling phases track symbol boundaries. Noise can produce random symbols. Phase ambiguity, carrier error, unbalanced OOK, fading and clock mismatch can corrupt decisions. No protocol framing, error correction or message decoding. The synthetic audio demo uses a fixed 1200 baud.
+
+Check.java also tests stereo channel separation in both directions, upper and lower sideband rejection and symbol recovery at all four baud rates. All tests use synthetic baseband, without the Android radio front end. Verify real hardware separately.

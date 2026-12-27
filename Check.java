@@ -16,8 +16,11 @@ class Check {
             if(correct!=24000) throw new AssertionError(k+" transitions "+correct);
         }
         for(int rate:new int[]{48000,50000,51200}) for(var k:ExtraRx.Kind.values()){
+            if(k==ExtraRx.Kind.MPX){stereo(rate*5);continue;}
             short[] clip=ExtraRx.preview(k,700); long energy=0; for(short sample:clip) energy+=sample*sample;
             if(clip.length!=96000 || energy<10000000 || clip[0]!=0 || clip[95999]!=0) throw new AssertionError("clip");
+            if(k.digital()){for(int baud:new int[]{300,600,1200,2400})digital(k,rate,baud);continue;}
+            if(k==ExtraRx.Kind.USN||k==ExtraRx.Kind.LSN||k==ExtraRx.Kind.SAU||k==ExtraRx.Kind.SAL){side(k,rate);continue;}
             var rx = new ExtraRx(k,rate,700);
             double x=0,y=0,p=0;
             for(int n=0;n<rate;n++){
@@ -38,5 +41,60 @@ class Check {
             if(!(purity>0.98)) throw new AssertionError(k+" "+rate+" "+purity);
             System.out.println(k+" "+rate+" "+purity);
         }
+    }
+    static void stereo(int fs){
+        for(int sign:new int[]{1,-1}){
+            var rx=new ExtraRx.Stereo(fs);
+            double wanted=0,leak=0;
+            int count=0;
+            for(int n=0;n<fs;n++){
+                double t=2*PI*n/fs, pilot=19000*t+0.67;
+                if(rx.feed(.09*sin(pilot)+.3*sin(1000*t)*(1+sign*sin(2*pilot)))){
+                    count++;
+                    if(n>fs/2){wanted+=pow(sign==1?rx.left:rx.right,2);leak+=pow(sign==1?rx.right:rx.left,2);}
+                }
+            }
+            if(count!=48000||!(wanted>1e8&&wanted>1000*leak))throw new AssertionError("stereo "+wanted+" "+leak);
+        }
+    }
+    static void side(ExtraRx.Kind k,int fs){
+        int sign=(k==ExtraRx.Kind.USN||k==ExtraRx.Kind.SAU)?1:-1;
+        var rx=new ExtraRx(k,fs,700);
+        double a=0,b=0,c=0,d=0;
+        for(int n=0;n<fs;n++){
+            double t=2*PI*n/fs;
+            double carrier=k==ExtraRx.Kind.SAU||k==ExtraRx.Kind.SAL?80:0;
+            double v=rx.next((float)(carrier+8*cos(900*t)+8*cos(1600*t)),(float)(sign*8*(sin(900*t)-sin(1600*t))));
+            if(n>fs/2){a+=v*sin(900*t);b+=v*cos(900*t);c+=v*sin(1600*t);d+=v*cos(1600*t);}
+        }
+        if(!(a*a+b*b>100*(c*c+d*d)))throw new AssertionError(k+" side");
+    }
+    static void digital(ExtraRx.Kind k,int fs,int baud){
+        var rx=new ExtraRx(k,fs,700,baud);
+        int levels=switch(k){case QPSK,DQPSK,FSK4->4;case D8PSK,FSK8->8;default->2;};
+        double angle=0;
+        int last=-1;
+        StringBuilder bits=new StringBuilder();
+        java.util.Random rand=new java.util.Random(73);
+        int code=0;
+        for(int n=0;n<fs;n++){
+            int idx=(int)((long)n*baud/fs);
+            if(idx!=last){code=rand.nextInt(levels);bits.append(code);last=idx; angle+=2*PI*code/levels;}
+            double amp=24;
+            switch(k){
+                case BPSK->angle=code==1?0:PI;
+                case QPSK->angle=atan2((code&1)>0?-1:1,code>=2?-1:1);
+                case OOK->{angle=0;amp=24*code;}
+                case FSK2,FSK4,FSK8,MSK->{
+                    double step=switch(k){case MSK->baud/2.0;case FSK8->600;case FSK4->1200;default->2400;};
+                    if(idx>0 && n>0 && (long)(n-1)*baud/fs!=idx) angle-=2*PI*code/levels;
+                    angle+=2*PI*(code-(levels-1)*.5)*step/fs;
+                }
+                default->{}
+            }
+            rx.next((float)(amp*cos(angle)),(float)(amp*sin(angle)));
+        }
+        if(!bits.substring(bits.length()-35).contains(rx.readout())||rx.readout().length()!=32)
+            throw new AssertionError(k+" "+fs+" "+baud+" "+rx.readout()+" "+bits.substring(bits.length()-35));
     }
 }

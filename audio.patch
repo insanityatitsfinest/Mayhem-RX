@@ -1,9 +1,9 @@
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/ExtraRx.java b/app/src/main/java/com/rocketgod/mayhem/core/ExtraRx.java
 new file mode 100644
-index 0000000..9918605
+index 0000000..f6ea0f8
 --- /dev/null
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/ExtraRx.java
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,289 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.rocketgod.mayhem.core;
 +
@@ -19,7 +19,23 @@ index 0000000..9918605
 +        FMN(4000, "Very narrow FM · ±1.25 kHz deviation"),
 +        AMW(9000, "Wide AM · 18 kHz channel"),
 +        ASK(6000, "ASK / OOK · Listen to amplitude changes"),
-+        FSK(6000, "FSK · Listen to frequency shifts");
++        FSK(6000, "FSK · Listen to frequency shifts"),
++        SAU(5200, "Synchronous AM · Upper sideband"),
++        SAL(5200, "Synchronous AM · Lower sideband"),
++        USN(2200, "Narrow upper sideband · 2.2 kHz"),
++        LSN(2200, "Narrow lower sideband · 2.2 kHz"),
++        MPX(100000, "Broadcast FM stereo · Automatic mono fallback"),
++        BPSK(4000, "BPSK · Raw polarity · May invert"),
++        QPSK(4000, "QPSK · Raw quadrants · Rotation ambiguous"),
++        DBPSK(4000, "Differential BPSK · Phase changes"),
++        DQPSK(4000, "Differential QPSK · Quarter turns"),
++        D8PSK(4000, "Differential 8-PSK · Eighth turns"),
++        OOK(4000, "On-off keying · Balanced bits"),
++        FSK2(5000, "Binary FSK · Center between tones"),
++        FSK4(5500, "4-FSK · 1200 Hz spacing"),
++        FSK8(5500, "8-FSK · 600 Hz spacing"),
++        MSK(4000, "Minimum shift keying · ±baud/4");
++        public boolean digital(){return ordinal()>=BPSK.ordinal();}
 +        public final int cutHz;
 +        public final String description;
 +        Kind(int cutHz, String description) {
@@ -30,6 +46,21 @@ index 0000000..9918605
 +
 +    /** Two seconds of synthetic channel samples. Never connects to USB. */
 +    public static short[] preview(Kind k, int pitch) {
++        if(k==Kind.MPX){
++            Stereo decoder=new Stereo(240000);
++            short[] samples=new short[192000];
++            int pos=0;
++            for(int n=0;n<480000;n++){
++                double t=2*Math.PI*n/240000, pilot=19000*t;
++                int sign=n<240000?1:-1;
++                double wave=0.25*Math.sin((sign==1?440:660)*t);
++                if(decoder.feed(0.09*Math.sin(pilot)+wave*(1+sign*Math.sin(2*pilot)))){
++                    samples[pos++]=(short)(decoder.left*.55);
++                    samples[pos++]=(short)(decoder.right*.55);
++                }
++            }
++            return samples;
++        }
 +        final int rate = 48000;
 +        ExtraRx rx = new ExtraRx(k, rate, pitch);
 +        short[] out = new short[2*rate];
@@ -47,19 +78,161 @@ index 0000000..9918605
 +            if (k == Kind.FMN) b += 2*Math.PI*1250*signal/rate;
 +            if (k == Kind.FSK) b += 2*Math.PI*(signal > 0 ? 1500 : -1500)/rate;
 +            double theta = b + (k == Kind.PM ? 0.7*signal : 0);
++            if(k==Kind.USN||k==Kind.LSN){theta=(k==Kind.USN?1:-1)*2*Math.PI*f*t; a=24;}
++            if(k.digital()){
++                int sym=n/40;
++                int z=(sym*13+(sym/3)*7)%8;
++                a=24;
++                switch(k){
++                    case BPSK -> theta=Math.PI*(z%2);
++                    case QPSK -> theta=Math.PI/4+Math.PI/2*(z%4);
++                    case DBPSK,DQPSK,D8PSK -> {
++                        if(n%40==0)b+=2*Math.PI*z/(k==Kind.DBPSK?2:k==Kind.DQPSK?4:8);
++                        theta=b;
++                    }
++                    case OOK -> { if(z%2==0)a=0; }
++                    default -> {
++                        double shift=switch(k){case FSK4->1200*((z%4)-1.5);case FSK8->600*(z-3.5);case MSK->300*(2*(z%2)-1);default->1200*(2*(z%2)-1);};
++                        b+=2*Math.PI*(shift-15)/rate;theta=b;
++                    }
++                }
++            }
 +            double v = rx.next((float)(a*Math.cos(theta)), (float)(a*Math.sin(theta)));
 +            double fade = Math.min(1, Math.min(n, out.length-1-n)/1200.0);
 +            out[n] = (short)(fade*Math.max(-5000, Math.min(5000, v))*0.55);
 +        }
 +        return out;
 +    }
++    /** Pilot-referenced FM multiplex decoder with matched L+R / L-R filters. */
++    public static final class Stereo {
++        final double rad, rate, lp, de;
++        final Low sum, diff;
++        double phase, ip, qp, blend, l, r, time;
++        public float left, right;
++        public Stereo(double rate) {
++            this.rate=rate;
++            rad=2*Math.PI*19000/rate;
++            lp=1-Math.exp(-2*Math.PI*25/rate);
++            de=1-Math.exp(-1/(rate*75e-6));
++            sum=new Low(rate); diff=new Low(rate);
++        }
++        public boolean feed(double x) {
++            double s=Math.sin(phase), c=Math.cos(phase);
++            ip+=lp*(x*s-ip);
++            qp+=lp*(x*c-qp);
++            double power=ip*ip+qp*qp;
++            blend+=lp*0.1*((power>0.00035?1:0)-blend);
++            // sin(2*(phase+pilotOffset)) from the pilot's complex phasor.
++            double sub=(2*s*c*(ip*ip-qp*qp)+(c*c-s*s)*2*ip*qp)/Math.max(1e-9,power);
++            phase+=rad;
++            if(phase>=2*Math.PI) phase-=2*Math.PI;
++            double a=sum.next(x), b=diff.next(2*x*sub)*blend;
++            l+=de*(a+b-l); r+=de*(a-b-r);
++            time+=48000;
++            if(time<rate)return false;
++            time-=rate;
++            left=(float)(l*9000); right=(float)(r*9000);
++            return true;
++        }
++        static final class Low {
++            final double[] b=new double[4], a1=new double[4], a2=new double[4], u=new double[4], v=new double[4];
++            Low(double fs) {
++                double w=2*Math.PI*13500/fs;
++                for(int k=0;k<4;k++){
++                    double t=Math.sin(w)*Math.cos(Math.PI*(2*k+1)/16);
++                    b[k]=(1-Math.cos(w))/(2*(1+t));
++                    a1[k]=-2*Math.cos(w)/(1+t);
++                    a2[k]=(1-t)/(1+t);
++                }
++            }
++            double next(double x){
++                for(int k=0;k<4;k++){
++                    double z=b[k]*x, y=z+u[k];
++                    u[k]=2*z-a1[k]*y+v[k]; v[k]=z-a2[k]*y; x=y;
++                }
++                return x;
++            }
++        }
++    }
++
++    /** Hilbert transformer and matched delay for sideband selection. */
++    static final class Side {
++        final double[] taps=new double[96], q=new double[384], i=new double[384];
++        int pos;
++        Side(){
++            for(int j=0;j<taps.length;j++){
++                int n=2*j+1;
++                taps[j]=(1+Math.cos(Math.PI*n/192))/(Math.PI*n);
++            }
++        }
++        double next(double re,double im,boolean upper){
++            i[pos]=re; q[pos]=im;
++            int mid=(pos+192)%384;
++            double h=0;
++            for(int j=0;j<96;j++){
++                int n=2*j+1;
++                h+=taps[j]*(q[(mid+384-n)%384]-q[(mid+n)%384]);
++            }
++            pos=(pos+1)%384;
++            return i[mid]+(upper?-h:h);
++        }
++    }
++    /** Compare eight integrate-and-dump phases and follow the strongest eye. */
++    static final class Symbols {
++        final Kind k;
++        final int rate, baud;
++        final double[] si=new double[8],sq=new double[8],score=new double[8];
++        int clock,idx,best,count;
++        double pi,pq;
++        final StringBuilder recent=new StringBuilder();
++        Symbols(Kind k,int rate,int baud){this.k=k;this.rate=rate;this.baud=baud;}
++        double audio;
++        void put(double x,double y){
++            for(int j=0;j<8;j++){si[j]+=x;sq[j]+=y;}
++            clock+=8*baud;
++            if(clock<rate)return;
++            clock-=rate;
++            double a=si[idx]*baud/rate, b=sq[idx]*baud/rate;
++            si[idx]=sq[idx]=0;
++            score[idx]+=0.06*(a*a+b*b-score[idx]);
++            if(idx==best){
++                double d=Math.atan2(b*pi-a*pq,a*pi+b*pq);
++                pi=a;pq=b;
++                int code=switch(k){
++                    case DBPSK -> Math.abs(d)>Math.PI/2?1:0;
++                    case DQPSK -> (int)Math.round(d*2/Math.PI)&3;
++                    case D8PSK -> (int)Math.round(d*4/Math.PI)&7;
++                    case QPSK -> (a<0?2:0)+(b<0?1:0);
++                    case FSK4 -> Math.max(0,Math.min(3,(int)Math.round(1.5+a/1200)));
++                    case FSK8 -> Math.max(0,Math.min(7,(int)Math.round(3.5+a/600)));
++                    default -> a>0?1:0;
++                };
++                int levels=switch(k){case D8PSK,FSK8 -> 8;case QPSK,DQPSK,FSK4 -> 4;default -> 2;};
++                audio=24.0*code/(levels-1)-12;
++                recent.append((char)('0'+code));
++                if(recent.length()>32)recent.deleteCharAt(0);
++            }
++            idx=(idx+1)%8;
++            if(idx==0 && ++count%32==0){
++                for(int j=0;j<8;j++)if(score[j]>score[best]*1.03)best=j;
++            }
++        }
++    }
++    private Symbols symbols;
++    private Side side;
++    public String readout(){return symbols==null?"":symbols.recent.toString();}
 +    private final Kind kind;
 +    private final double step, smoothing, alpha, beta, limit;
 +    private double prevI, prevQ;
 +    private final double hzScale;
 +    private double phase, speed, dc, level;
 +    public ExtraRx(Kind kind, int rate, int pitch) {
++        this(kind,rate,pitch,1200);
++    }
++    public ExtraRx(Kind kind,int rate,int pitch,int baud) {
 +        this.kind = kind;
++        if(kind.digital()) symbols=new Symbols(kind,rate,baud);
++        if(kind==Kind.SAU||kind==Kind.SAL||kind==Kind.USN||kind==Kind.LSN) side=new Side();
 +        double rad = 2 * Math.PI / rate;
 +        hzScale = 1 / rad;
 +        step = rad * pitch * (kind == Kind.CWR ? -1 : 1);
@@ -72,17 +245,23 @@ index 0000000..9918605
 +    // Returns PCM in signed 16-bit units. Output clipping stays in the shared audio path.
 +    public float next(float i, float q) {
 +        double y;
-+        if (kind == Kind.CW || kind == Kind.CWR) {
++        if(kind==Kind.USN || kind==Kind.LSN) {
++            y=side.next(i,q,kind==Kind.USN);
++        } else if(kind==Kind.DBPSK || kind==Kind.DQPSK || kind==Kind.D8PSK){
++            symbols.put(i,q); y=symbols.audio;
++        } else if (kind == Kind.CW || kind == Kind.CWR) {
 +            y = i * Math.cos(phase) - q * Math.sin(phase);
 +            phase += step;
-+        } else if (kind == Kind.FMN || kind == Kind.FSK) {
++        } else if (kind == Kind.FMN || kind == Kind.FSK || kind==Kind.FSK2 || kind==Kind.FSK4 || kind==Kind.FSK8 || kind==Kind.MSK) {
 +            // Successive IQ phase changes give instantaneous frequency.
 +            y = Math.atan2(q*prevI - i*prevQ, i*prevI + q*prevQ) * hzScale * 0.01;
 +            prevI = i;
 +            prevQ = q;
 +            if (i*i + q*q < 1e-8) y = 0;
-+        } else if (kind == Kind.AMN || kind == Kind.AMW || kind == Kind.ASK) {
++            if(symbols!=null){symbols.put(y*100,0); y=symbols.audio;}
++        } else if (kind == Kind.AMN || kind == Kind.AMW || kind == Kind.ASK || kind==Kind.OOK) {
 +            y = Math.sqrt(i*i + q*q);
++            if(kind==Kind.OOK){prevI+=smoothing*(y-prevI); symbols.put(y-prevI,0); y=symbols.audio;}
 +        } else {
 +            double c = Math.cos(phase), s = Math.sin(phase);
 +            y = i*c + q*s;
@@ -90,7 +269,13 @@ index 0000000..9918605
 +            // Costas phase detector removes sign reversals for suppressed carriers.
 +            double err = Math.atan2(quad, y);
 +            if (kind == Kind.PM) y = 20 * err;
-+            if (kind == Kind.DSB) {
++            if(side!=null)y=side.next(y,quad,kind==Kind.SAU);
++            if(kind==Kind.BPSK || kind==Kind.QPSK){
++                symbols.put(y,quad);
++                y=symbols.audio;
++                if(kind==Kind.QPSK)err=Math.IEEEremainder(err-Math.PI/4,Math.PI/2);
++            }
++            if (kind == Kind.DSB || kind==Kind.BPSK) {
 +                if (err > Math.PI/2) err -= Math.PI;
 +                if (err < -Math.PI/2) err += Math.PI;
 +            }
@@ -109,27 +294,33 @@ index 0000000..9918605
 +    }
 +}
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt b/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt
-index cb2a935..b963a88 100644
+index cb2a935..3ed37dd 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/SdrEngine.kt
-@@ -72,6 +72,16 @@ object SdrEngine {
+@@ -72,6 +72,22 @@ object SdrEngine {
      val active: StateFlow<Boolean> = _active.asStateFlow()
      private val _freqHz = MutableStateFlow(92_300_000L)
      val freqHz: StateFlow<Long> = _freqHz.asStateFlow()
 +    private val _extra = MutableStateFlow<ExtraRx.Kind?>(null)
 +    val extra = _extra.asStateFlow()
++    private val _baud = MutableStateFlow(1200)
++    val baud = _baud.asStateFlow()
++    fun setBaud(value: Int) { _baud.value = value.coerceIn(300,2400) }
++    private val _symbols = MutableStateFlow("")
++    val symbols = _symbols.asStateFlow()
 +    private val _pitch = MutableStateFlow(700)
 +    val pitch = _pitch.asStateFlow()
 +    fun setPitch(hz: Int) { _pitch.value = hz.coerceIn(400, 1000) }
 +    // Keep the host AM channel for tuning. Additional DSP runs only in plain Audio.
 +    fun selectExtra(kind: ExtraRx.Kind) {
-+        setMode(Mode.AM)
++        setMode(if (kind == ExtraRx.Kind.MPX) Mode.WFM else Mode.AM)
++        _symbols.value = ""
 +        _extra.value = kind
 +    }
      private val _mode = MutableStateFlow(Mode.WFM)
      val mode: StateFlow<Mode> = _mode.asStateFlow()
      private val _rateHz = MutableStateFlow(IQ_RATE)
-@@ -839,6 +849,7 @@ object SdrEngine {
+@@ -839,6 +855,7 @@ object SdrEngine {
          processor = null
          holdDemod = false
          _offsetHz.value = 0
@@ -137,7 +328,7 @@ index cb2a935..b963a88 100644
          _mode.value = mode
          _rateHz.value = clampRate(rateHz)
          // Before the user has touched gain, no app starts below 32 on either stage; the front-end amp follows the
-@@ -943,6 +954,7 @@ object SdrEngine {
+@@ -943,6 +960,7 @@ object SdrEngine {
          val rate = widest.firstOrNull { it >= want } ?: widest.lastOrNull() ?: RX_RATE
          val ch = channelHz(); val mid = (lo + hi) / 2
          _offsetHz.value = 0
@@ -145,7 +336,7 @@ index cb2a935..b963a88 100644
          _mode.value = mode
          setRate(rate)
          tuneLo(mid)
-@@ -1095,6 +1107,7 @@ object SdrEngine {
+@@ -1095,6 +1113,7 @@ object SdrEngine {
  
      /** Audio mode switch (Audio app). */
      fun setMode(m: Mode, silent: Boolean = false) {
@@ -153,11 +344,16 @@ index cb2a935..b963a88 100644
          _mode.value = m
          if (!silent && processor == null && m != Mode.NONE) setDial(channelHz(), m)
      }
-@@ -1146,6 +1159,11 @@ object SdrEngine {
+@@ -1146,6 +1165,16 @@ object SdrEngine {
          var lastSpec = 0L; var lastDiag = 0L
          var audioPeak = 0
          var prevMode: Mode? = null
 +        var extended: ExtraRx? = null
++        var stereo: ExtraRx.Stereo? = null
++        val pair = ShortArray(8192)
++        var pairN = 0
++        var lastBaud = 0
++        var lastRead = 0L
 +        var lastKind: ExtraRx.Kind? = null
 +        var lastPitch = 0
 +        var lastChannel = -1L
@@ -165,28 +361,35 @@ index cb2a935..b963a88 100644
          var lastProc: IqProcessor? = null; var lastProcRate = 0
          var chPow = 0.0; var chN = 0                     // channel power for the squelch
          var lastVol = -1f
-@@ -1286,7 +1304,11 @@ object SdrEngine {
+@@ -1286,7 +1315,14 @@ object SdrEngine {
                          runCatching { p.reset(rate) }.onFailure { Diag.log("processor reset failed: ${it.message}") }
                          lastProc = p; lastProcRate = rate
                      } else if (p == null) lastProc = null
 -                    if (m != prevMode) {
-+                    val kind = if (m == Mode.AM && p == null) _extra.value else null
++                    val selected = _extra.value
++                    val kind = if (p == null && (m == Mode.AM || (m == Mode.WFM && selected == ExtraRx.Kind.MPX))) selected else null
 +                    if (m != prevMode || kind != lastKind) {
 +                        lastKind = kind
 +                        extended = null
++                        stereo = null
++                        pairN = 0
 +                        bqKey = 0
                          prevI = 0f; prevQ = 0f; deemph = 0f; amDc = 0f; wph = 0.0
                          lpI1 = 0f; lpI2 = 0f; lpQ1 = 0f; lpQ2 = 0f
                          decAcc = 0f; decCnt = 0; s1I = 0f; s1Q = 0f; s1n = 0; audioLen = 0; chanDec = null; rsN = 0; audioRs = null
-@@ -1470,9 +1492,21 @@ object SdrEngine {
+@@ -1470,9 +1506,26 @@ object SdrEngine {
                          else if (audioRs == null || audioRsRate != plan.audioRate) { audioRs = AudioRateConverter(plan.audioRate); audioRsRate = plan.audioRate; rsN = 0 }
                          val ars = audioRs
                          val wantFm = p != null && p.wantsFm
 +                        if (kind != null) {
 +                            val dial = channelHz()
 +                            val pitchHz = _pitch.value
-+                            if (extended == null || lastChannel != dial || lastFs != interRate || lastPitch != pitchHz) {
-+                                extended = ExtraRx(kind, interRate, pitchHz)
++                            val baudNow = _baud.value
++                            if ((extended == null && stereo == null) || lastChannel != dial || lastFs != interRate || lastPitch != pitchHz || lastBaud != baudNow) {
++                                if (kind == ExtraRx.Kind.MPX) stereo = ExtraRx.Stereo(rate.toDouble() / stage1)
++                                else extended = ExtraRx(kind, interRate, pitchHz, baudNow)
++                                lastBaud = baudNow
++                                _symbols.value = ""
 +                                lastChannel = dial
 +                                lastFs = interRate
 +                                lastPitch = pitchHz
@@ -194,6 +397,7 @@ index cb2a935..b963a88 100644
 +                            }
 +                        }
 +                        val receiver = extended
++                        val mux = stereo
                          val filtered = m == Mode.NFM || m == Mode.AM
                          if (filtered) {
 -                            val cut = when { (p?.fmChannelHz ?: 0) > 0 -> p!!.fmChannelHz; m == Mode.AM -> 5_000; else -> 6_500 }
@@ -201,7 +405,7 @@ index cb2a935..b963a88 100644
                              val key = cut.toLong() * 100_000_000L + interRate
                              if (key != bqKey) {
                                  bqKey = key; bz.fill(0f)
-@@ -1536,7 +1570,7 @@ object SdrEngine {
+@@ -1536,7 +1589,7 @@ object SdrEngine {
                                      ci = oi; cq = oq
                                  }
                                  chPow += (ci * ci + cq * cq).toDouble(); chN++
@@ -210,7 +414,22 @@ index cb2a935..b963a88 100644
                                      // AM: the envelope over its own carrier level, so the audio follows the modulation depth, not the signal strength
                                      Mode.AM -> { val env = sqrt(ci * ci + cq * cq); amDc += 0.001f * (env - amDc); if (amDc > 1e-3f) (env - amDc) / amDc else 0f }
                                      Mode.USB, Mode.LSB -> {
-@@ -1574,7 +1608,7 @@ object SdrEngine {
+@@ -1568,13 +1621,22 @@ object SdrEngine {
+                                     fmBuf[fmN++] = s
+                                     if (fmN >= fmBuf.size) { runCatching { p!!.onFm(fmBuf, fmN, interRate) }; fmN = 0 }
+                                 }
++                                if (mux != null && !driftAudio && trackCh == 2) {
++                                    if (mux.feed(s.toDouble())) {
++                                        val gain = if (sqOpen) appGainNow else 0f
++                                        pair[pairN++] = (mux.left * gain).coerceIn(-32000f,32000f).toInt().toShort()
++                                        pair[pairN++] = (mux.right * gain).coerceIn(-32000f,32000f).toInt().toShort()
++                                        if (pairN == pair.size) { emitFrames(pair,pairN/2); pairN=0 }
++                                    }
++                                    return@run
++                                }
+                                 decAcc += s; decCnt++
+                                 if (decCnt >= stage2) {
+                                     var v = decAcc / decCnt; decAcc = 0f; decCnt = 0
                                      when (m) {
                                          Mode.WFM -> { deemph += 0.28f * (v - deemph); v = deemph * 9000f }   // 75µs de-emphasis + gain
                                          Mode.NFM -> v *= 16000f
@@ -219,8 +438,20 @@ index cb2a935..b963a88 100644
                                          Mode.USB, Mode.LSB -> v *= 150f
                                          else -> {}
                                      }
+@@ -1589,6 +1651,11 @@ object SdrEngine {
+                                 }
+                             }
+                         }
++                        if (pairN > 0) { emitFrames(pair,pairN/2); pairN=0 }
++                        if (receiver != null && kind?.digital() == true && now-lastRead >= 160L) {
++                            _symbols.value = if (sqOpen) receiver.readout() else ""
++                            lastRead = now
++                        }
+                         if (ars != null && rsN > 0) audioRsFlush(ars)
+                         if (voiceOn && now - lastVoice > 250L) { lastVoice = now; _voice.value = voiceDet.read() }
+                         if (wantFm && fmN > 0) { runCatching { p!!.onFm(fmBuf, fmN, interRate) }; fmN = 0 }
 diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt b/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt
-index 1d6ab52..96183a5 100644
+index 1d6ab52..17c9f82 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/ui/AudioScreen.kt
 @@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
@@ -240,28 +471,36 @@ index 1d6ab52..96183a5 100644
      val squelch by SdrEngine.squelchDb.collectAsState()
      val bookmarks by Bookmarks.list.collectAsState()
      val scanning by Scanner.active.collectAsState()
-@@ -110,7 +113,19 @@ fun AudioScreen(accent: Color) {
+@@ -110,7 +113,27 @@ fun AudioScreen(accent: Color) {
      val controls: @Composable (Modifier) -> Unit = { m ->
          ScrollColumn(m) {
              Column(Modifier.fillMaxWidth().padding(top = d.dp(6f), bottom = d.dp(2f)), verticalArrangement = Arrangement.spacedBy(d.dp(6f))) {
 -                SegBar(MODES.map { it.name }, MODES.indexOf(mode), accent) { SdrEngine.setMode(MODES[it]) }
 +                SegBar(MODES.map { it.name }, if (extra == null) MODES.indexOf(mode) else -1, accent) { SdrEngine.setMode(MODES[it]) }
-+                val kinds = ExtraRx.Kind.values().take(5)
-+                SegBar(kinds.map { it.name }, kinds.indexOfFirst { it == extra }, accent) { SdrEngine.selectExtra(kinds[it]) }
-+                val more = ExtraRx.Kind.values().drop(5)
-+                SegBar(more.map { it.name }, more.indexOfFirst { it == extra }, accent) { SdrEngine.selectExtra(more[it]) }
++                val groups = remember { ExtraRx.Kind.values().toList().chunked(5) }
++                var page by remember { mutableStateOf(0) }
++                SegBar(listOf("Voice", "Analog", "Hi-Fi", "PSK", "Keying"), page, accent) { page = it }
++                val choices = groups[page]
++                SegBar(choices.map { it.name }, choices.indexOfFirst { it == extra }, accent) { SdrEngine.selectExtra(choices[it]) }
 +                extra?.let { rx ->
 +                    Text(rx.description, color = accent, fontSize = d.sp(12f))
 +                    if (rx == ExtraRx.Kind.CW || rx == ExtraRx.Kind.CWR) {
 +                        val tones = listOf(500, 600, 700, 800, 900)
 +                        SegBar(tones.map { "$it Hz" }, tones.indexOf(pitch), accent) { SdrEngine.setPitch(tones[it]) }
 +                    }
++                    if (rx.digital()) {
++                        val baud by SdrEngine.baud.collectAsState()
++                        val symbols by SdrEngine.symbols.collectAsState()
++                        val speeds = listOf(300,600,1200,2400)
++                        SegBar(speeds.map { "$it Bd" }, speeds.indexOf(baud), accent) { SdrEngine.setBaud(speeds[it]) }
++                        Text(symbols.ifEmpty { "Raw symbols · waiting for samples" }, color = accent, fontFamily = Mono, fontSize = d.sp(12f))
++                    }
 +                    RxPreview(rx, pitch, accent)
 +                }
                  val lit = bandAt(freq)
                  TileRow(LISTEN_BANDS.map { Tile(it.name, "%d–%d".format(it.lo / 1_000_000, it.hi / 1_000_000), it == lit) }, accent) { i ->
                      val b = LISTEN_BANDS[i]; SdrEngine.setMode(b.mode); SdrEngine.tune(b.centre)
-@@ -176,10 +191,10 @@ private const val METER_DB = 40f
+@@ -176,10 +199,10 @@ private const val METER_DB = 40f
   * against the median bin of the whole span. The squelch's own floor slowly rises to meet a carrier that stays up,
   * so it can't drive a meter; the spectrum's median doesn't.
   */
@@ -274,7 +513,7 @@ index 1d6ab52..96183a5 100644
          SdrEngine.Mode.WFM -> -100_000 to 100_000; SdrEngine.Mode.NFM -> -6_250 to 6_250; SdrEngine.Mode.AM -> -5_000 to 5_000
          SdrEngine.Mode.USB -> 0 to 3_000; SdrEngine.Mode.LSB -> -3_000 to 0; SdrEngine.Mode.NONE -> return 0f
      }
-@@ -217,12 +232,13 @@ private fun TunerFace(accent: Color, freq: Long, mode: SdrEngine.Mode, rdsTitle:
+@@ -217,12 +240,13 @@ private fun TunerFace(accent: Color, freq: Long, mode: SdrEngine.Mode, rdsTitle:
      val spec by SdrEngine.spectrum.collectAsState()
      val rate by SdrEngine.rateHz.collectAsState()
      val offset by SdrEngine.offsetHz.collectAsState()
@@ -292,10 +531,10 @@ index 1d6ab52..96183a5 100644
          lamp = { SquelchLamp(squelch, sqOpen, scanning) })
 diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/RxPreview.kt b/app/src/main/java/com/rocketgod/mayhem/ui/RxPreview.kt
 new file mode 100644
-index 0000000..0ee5680
+index 0000000..4e164d8
 --- /dev/null
 +++ b/app/src/main/java/com/rocketgod/mayhem/ui/RxPreview.kt
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,50 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.rocketgod.mayhem.ui
 +
@@ -316,6 +555,8 @@ index 0000000..0ee5680
 +        Text(when {
 +            playing -> "Stop preview"
 +            failed -> "Audio unavailable · Retry"
++            kind == ExtraRx.Kind.MPX -> "Check stereo · Left then right"
++            kind.digital() -> "Play sample · 1200 Bd · 2 s"
 +            else -> "Play synthetic signal · 2 s"
 +        }, color = accent)
 +    }
@@ -327,7 +568,7 @@ index 0000000..0ee5680
 +                val track = AudioTrack.Builder()
 +                    .setAudioFormat(AudioFormat.Builder().setSampleRate(48000)
 +                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
++                        .setChannelMask(if (kind == ExtraRx.Kind.MPX) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO).build())
 +                    .setTransferMode(AudioTrack.MODE_STATIC)
 +                    .setBufferSizeInBytes(pcm.size * 2).build()
 +                try {
