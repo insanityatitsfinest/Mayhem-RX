@@ -11,7 +11,8 @@ git -C "$tmp/mobile" checkout -q --detach FETCH_HEAD
 git -C "$tmp/mobile" apply --whitespace=nowarn "$PWD/audio.patch"
 cmp ExtraRx.java "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/core/ExtraRx.java"
 cmp RxPreview.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/ui/RxPreview.kt"
+cmp RxFinder.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/ui/RxFinder.kt"
 out="$PWD"
 cd "$tmp/mobile"
 bash gradlew --no-daemon -PincludeTroll=false :app:assembleQa
-cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.7.apk"
+cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.8.apk"

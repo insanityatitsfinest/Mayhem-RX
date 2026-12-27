@@ -1,4 +1,4 @@
-# Mayhem RX 0.7 | HackRF receiver field guide
+# Mayhem RX 0.8 | HackRF receiver field guide
 
 This guide covers the [Android extension](https://github.com/insanityatitsfinest/Mayhem-RX) built against [Mayhem Mobile 0.9.107](https://github.com/RocketGod-git/mayhem-mobile/tree/62962dcb16894976fddf66e43e3dd9d6513c1195). The build downloads that revision, applies the patch and compiles the QA variant. The original app and web, iOS and desktop distributions remain separate. Status labels distinguish implemented functions, upstream claims and future work. No field-performance claims are based on the phone or a live radio.
 
@@ -60,7 +60,7 @@ Each complex sample uses two bytes. Decimal units below exclude filesystem overh
 
 ## New Audio selections
 
-The original WFM, NFM, AM, USB and LSB controls remain at the top. Choose a group, then a mode. Selecting a group only changes the options shown. The active receiver changes when you select a mode. Extended settings are session-based. Bookmarks use the underlying AM or WFM channel. Synthetic audio previews are separate from live text and image processing.
+The original WFM, NFM, AM, USB and LSB controls remain at the top. Tap Browse to search the extended modes. Use Find from the main bottom bar to jump between apps and modes. Star a tool to pin it. The active receiver changes only on selection. Extended settings are session-based. Bookmarks use the underlying AM or WFM channel. Synthetic audio previews are separate from live text and image processing.
 
 | Group | Choices | Output and assumptions |
 |---|---|---|

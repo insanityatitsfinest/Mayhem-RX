@@ -1,10 +1,13 @@
-# Mayhem RX 0.7 • Android Audio extension
+# Mayhem RX 0.8 • Android Audio extension
+ 
+**Start here** — Tap **Find** in the bottom bar. Search by activity or protocol, such as weather, IQ, FT8, 16-QAM or Morse. Star a result to pin it, or choose Recent for the last eight destinations. Tap Browse in Audio to see the extended modes. Customize bottom bar moved inside Find. Android Back dismisses the finder while the current receiver keeps running.
+
 Unofficial modifications dated 2026-12-26 for RocketGod-git/mayhem-mobile 0.9.107
 https://github.com/RocketGod-git/mayhem-mobile/tree/62962dcb16894976fddf66e43e3dd9d6513c1195
 GPLv3. See LICENSE. This kit contains a patch and tests. The build downloads the original source.
 
 ## Audio controls
-In Audio, choose a group and then a mode. CW and CWR turn a centered carrier into a tone with selectable pitch from 500 to 900 Hz. A carrier 80 Hz above center gives 780 and 620 Hz respectively at the 700 Hz setting. SAM uses a phase-locked carrier for synchronous AM. DSB uses a Costas loop for double-sideband suppressed-carrier signals. Tune both close to center. AMN uses envelope detection with a narrower 5.2 kHz channel. Select any original mode to leave the extension. Bookmarks use WFM for MPX and AM for other extensions. The extra selection is temporary and is cleared on band changes and receiver reconfiguration.
+In Audio, tap Browse and choose a mode. CW and CWR turn a centered carrier into a tone with selectable pitch from 500 to 900 Hz. A carrier 80 Hz above center gives 780 and 620 Hz respectively at the 700 Hz setting. SAM uses a phase-locked carrier for synchronous AM. DSB uses a Costas loop for double-sideband suppressed-carrier signals. Tune both close to center. AMN uses envelope detection with a narrower 5.2 kHz channel. Select any original mode to leave the extension. Bookmarks use WFM for MPX and AM for other extensions. The extra selection is temporary and is cleared on band changes and receiver reconfiguration.
 Play synthetic signal produces local test audio independently of USB input. Mute the live receiver first if connected. Several modes deliberately reproduce the same two reference tones. Preview bypasses the live front-end filter, squelch and meter.
 
 ## Build
@@ -27,7 +30,7 @@ The Analog group’s ASK and FSK are listening aids. They do not recover bits or
 
 ## 0.3 additions
 
-The five stock Audio modes remain available. Ten groups each contain five extra receiver options.
+The five stock Audio modes remain available. Browse includes 50 extra settings grouped by purpose.
 
 - Hi-Fi includes SAU and SAL for synchronous AM with sideband selection, USN and LSN for narrow SSB, and MPX for 19 kHz pilot-based FM stereo. MPX uses 75 µs de-emphasis and blends to mono on a weak pilot. USB stereo output is the target. Network drift correction uses mono. Try the left/right preview on headphones.
 - PSK includes BPSK, QPSK and differential two-, four- and eight-phase detectors.
