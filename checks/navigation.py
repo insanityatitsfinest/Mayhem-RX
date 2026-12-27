@@ -16,7 +16,7 @@ def find(label,click=True,attribute='text'):
         except (subprocess.SubprocessError,ET.ParseError):continue
         last=[x.get('text') for x in nodes if x.get('text')]
         for node in nodes:
-            if node.get(attribute,'').casefold()!=label.casefold():continue
+            if label.casefold() not in [s.strip().casefold() for s in node.get(attribute,'').split('\n')]:continue
             a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
             if click:adb('shell','input','tap',(a+c)//2,(b+d)//2)
             print('PASS',label,flush=True)
@@ -25,7 +25,7 @@ def find(label,click=True,attribute='text'):
     print(last[:45])
     raise AssertionError(label)
 app='com.rocketgod.mayhem.test'
-adb('install','-r','Mayhem-RX-0.8.apk')
+adb('install','-g','-r','Mayhem-RX-0.8.apk')
 def launch():
     adb('shell','am','start','-W','-n',app+'/com.rocketgod.mayhem.MainActivity')
     time.sleep(5)
@@ -35,7 +35,7 @@ find('Find')
 find('Search tools and protocols',attribute='content-desc')
 adb('shell','input','text','morse')
 find('Morse to text',False)
-adb('shell','input','keyevent','4')
+if b'mInputShown=true' in adb('shell','dumpsys','input_method'):adb('shell','input','keyevent','4')
 time.sleep(1)
 screen('search')
 find('Pin Morse to text',attribute='content-desc')
