@@ -46,7 +46,7 @@ public final class PagerText {
 
     // Display hint only. Do not mutate the decoded payload or infer encryption.
     public static boolean readable(String text, boolean partial) {
-        if(!partial && Ambient.decode(text)!=null) return true;
+        if(Ambient.decode(text)!=null) return true;
         String s = (partial ? DAMAGE.matcher(text).replaceAll(" ") : text).trim();
         if (s.isEmpty() || HEX.matcher(s).matches()) return false;
         int good = 0, unusual = 0, letters = 0, spaces = 0;

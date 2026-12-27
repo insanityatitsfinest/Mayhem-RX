@@ -1,4 +1,6 @@
-# Mayhem RX 0.12 • Android Audio extension
+# Mayhem RX 0.13 • Android Audio extension
+
+**Pager 0.13** — Both receiver modes display recognized forecasts directly. Use Show original for the raw payload. Readable partials start enabled, with an unverified label for damaged reports. FLEX checks a single lost alpha word against the page checksum and accepts only a unique three-bit candidate under that error model. Multiple possible corrections stay unresolved. Consecutive identical verified fragments no longer duplicate the text.
 
 **Pager 0.12** — Ambient weather reports appear in the multi-channel feed and DECODE. Temperatures, local weekday and weather symbols use the [published datacast analysis](https://emergencyradio.org/blog/decoding-the-ghost-weather-network/). Cold-weather values extrapolate a summer calibration. Some icons and extra fields remain unknown. Tap for the original. These are received reports and may be old.
 

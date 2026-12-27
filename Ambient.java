@@ -27,8 +27,23 @@ public final class Ambient {
     }
 
     public static String decode(String raw) {
-        if (raw.length()<22 || raw.length()>4096 || raw.charAt(0)!='~') return null;
-        String s=TAG.matcher(raw.trim()).replaceFirst("").trim();
+        if (raw.length()<22 || raw.length()>4096 || raw.indexOf('~')<0) return null;
+        String cleaned=raw.replace('’',(char)39).replace('‘',(char)39).replace('“','"').replace('”','"');
+        int prefix=cleaned.indexOf('~');
+        String s=TAG.matcher(cleaned.substring(prefix).trim()).replaceFirst("").trim();
+        if(s.endsWith(" .")) s=s.substring(0,s.length()-2).trim();
+        if (s.indexOf('~',1)>=0 && !s.startsWith("~'=")) {
+            StringBuilder reports=new StringBuilder();
+            String[] records=s.split("(?=~(?:&=|G1|'=))");
+            if (records.length<2 || records.length>32) return null;
+            for (String record:records) {
+                String report=decode(record);
+                if (report==null) return null;
+                if (reports.length()>0) reports.append("\n\n");
+                reports.append(report);
+            }
+            return reports.toString();
+        }
         String label;
         boolean extended=s.startsWith("~G1");
         boolean combo=s.startsWith("~'=");

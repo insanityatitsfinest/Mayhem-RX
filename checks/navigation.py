@@ -30,7 +30,7 @@ def find(label,click=True,attribute='text'):
 app='com.rocketgod.mayhem.rx'
 adb('shell','wm','size','432x960')
 adb('shell','wm','density','160')
-adb('install','-g','-r','Mayhem-RX-0.12.apk')
+adb('install','-g','-r','Mayhem-RX-0.13.apk')
 def launch():
     adb('shell','am','start','-W','-n',app+'/com.rocketgod.mayhem.MainActivity')
     time.sleep(5)
@@ -83,3 +83,12 @@ find('Hello',False)
 screen('conversion')
 find('Close')
 print('Offline hex conversion passed')
+find('DECODE')
+find('Encoded input')
+weather = "~&=+&OB\\Y]Y]Y]Z]YP&'&'XYZ [88]"
+adb('shell','input','text',weather.encode().hex())
+if b'mInputShown=true' in adb('shell','dumpsys','input_method'):adb('shell','input','keyevent','4')
+find('Convert')
+find('Ambient weather · XYZ · 43°F',False)
+screen('decoded-weather')
+print('Weather page passed')

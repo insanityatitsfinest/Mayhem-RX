@@ -50,6 +50,21 @@ public class PagerCheck {
             !Ambient.decode("~&=-!ZBkbicecfbfb!!!!!TST").contains("Mon  85 / 64") ||
             Ambient.decode("~&=-&JBXSX")!=null || Ambient.decode("~&=-&JB??????????!!!!!TST")!=null ||
             Ambient.decode("~'=.&ABC~+=-&JBXSXPWPVRWSA(###extra")!=null) throw new AssertionError("weather");
+        String record = "~&=+&OB\\Y]Y]Y]Z]YP&'&'XYZ [88]";
+        String log = "FLEX 6400 frame CAP 0000000012 ALPHA PARTIAL: " + record;
+        String parsed=PagerPayload.logLine(log);
+        if(!parsed.contains("43°F") || !parsed.contains("Sat  55 / 46") ||
+            !parsed.contains("Wed  57 / 46") || !parsed.contains("PARTIAL") ||
+            parsed.contains("~&=") || !PagerText.readable(record,true) ||
+            !PagerPayload.inspect("result\n\nOriginal\n"+record,false).contains("XYZ") ||
+            !PagerPayload.inspect(record+"\n"+shortPage,false).contains("TST") ||
+            !PagerPayload.inspect(record.replace("'","’"),false).contains("43°F") ||
+            !PagerPayload.inlineText("48656C6C6F [54]").contains("Hello") ||
+            !PagerPayload.inlineText("SGVsbG8= [41]").contains("Hello") ||
+            !PagerPayload.inspect("old info\n\nOriginal\nSGVsbG8=",false).contains("Hello") ||
+            !PagerPayload.logLine("FLEX 6400 frame CAP 0000000012 BIN: 0C6548 037B63").contains("Hello"))
+            throw new AssertionError("record handling");
+        System.out.println("13 record checks passed");
         System.out.println("11 weather checks passed");
         System.out.println("14 payload checks passed");
         System.out.println("103 recovery and 8 display checks passed");

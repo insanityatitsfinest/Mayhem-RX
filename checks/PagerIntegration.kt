@@ -45,7 +45,9 @@ fun main() {
         alpha.invoke(flex,intArrayOf(header or k,payload),BooleanArray(2),0,1,1,123L,5,"test")
     }
     part(0.0,3,true,"_AB")
+    part(1.0,3,true,"_AB")
     part(190.0,0,true,"CDE")
+    part(191.0,0,true,"CDE")
     part(350.0,1,false,"FGH")
     check(pages.single().text == "ABCDEFGH" && pages.single().errors == 0)
     alpha.invoke(flex,intArrayOf(3 shl 11,65 shl 7),BooleanArray(2),0,1,1,555L,5,"test")
@@ -53,5 +55,24 @@ fun main() {
     val valid = ((24+128+32).inv() and 1023) or (3 shl 11)
     alpha.invoke(flex,intArrayOf(valid,65 shl 7),BooleanArray(2),0,1,1,555L,5,"test")
     check(pages.last().errors == 0 && pages.last().repeat == 2)
+    val raw = clazz.getDeclaredField("phaseRaw").apply { isAccessible = true }.get(flex) as IntArray
+    val word = PagerBch.flexWord(65 shl 7)
+    var recoveredCount = 0
+    var uncertainCount = 0
+    for (a in 0..29) for (b in a+1..30) for (c in b+1..31) {
+        raw[1] = word xor (1 shl a) xor (1 shl b) xor (1 shl c)
+        alpha.invoke(flex,intArrayOf(valid,0),booleanArrayOf(false,true),0,1,1,
+            10000L+recoveredCount+uncertainCount,5,"test")
+        val page = pages.last()
+        if (page.errors == 0) {
+            check(page.text == "A" && page.where.contains("BCH+K"))
+            recoveredCount++
+        } else {
+            check(page.text.isEmpty())
+            uncertainCount++
+        }
+    }
+    check(recoveredCount > 0 && uncertainCount > 0 && recoveredCount + uncertainCount == 4960)
+    println("FLEX three-bit patterns recovered=$recoveredCount ambiguous=$uncertainCount")
     println("FLEX kept the active multipart message past 240 seconds")
 }

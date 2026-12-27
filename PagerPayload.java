@@ -33,6 +33,23 @@ public final class PagerPayload {
             return s;
         } catch (CharacterCodingException ex) { return null; }
     }
+    private static final Pattern SEQUENCE = Pattern.compile("\\s+\\[\\d{1,4}\\]$");
+    private static final Pattern LOG = Pattern.compile("^(?:FLEX |RIC ).{0,160}? (?:ALPHA|BIN)(?: PARTIAL)?: ");
+    private static String sections(byte[] data) {
+        StringBuilder found=new StringBuilder();
+        for(int i=0;i<data.length && found.length()<2048;) {
+            int start=i;
+            while(i<data.length && data[i]>=32 && data[i]<=126) i++;
+            if(i-start>=10) {
+                String run=new String(data,start,i-start,StandardCharsets.US_ASCII).trim();
+                if(run.length()>=10 && run.indexOf(' ')>0 && PagerText.readable(run,false) &&
+                        run.matches(".*[a-zA-Z]{3,} [a-zA-Z0-9]{2,}.*"))
+                    found.append("\nOffset ").append(start).append(" · ").append(run);
+            }
+            i++;
+        }
+        return found.toString();
+    }
     private static String flex(String[] parts) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         ByteArrayOutputStream seven = new ByteArrayOutputStream();
@@ -52,12 +69,20 @@ public final class PagerPayload {
             int end=raw.length;
             while(end>0 && raw[end-1]==0) end--;
             String candidate=text(Arrays.copyOf(raw,end));
-            if(candidate!=null && candidate.length()>=3 && PagerText.readable(candidate,false)) {
+            String weather=candidate==null?null:Ambient.decode(candidate);
+            if(weather!=null) {
+                result.append("\n\n").append(weather);
+                found=true;
+            } else if(candidate!=null && candidate.length()>=3 && PagerText.readable(candidate,false)) {
                 result.append("\n\n").append(width).append("-bit text candidate\n").append(candidate);
                 found=true;
             }
         }
-        if(!found) result.append("\nNo readable text recognized.");
+        if(!found) {
+            String runs=sections(bytes.toByteArray());
+            if(!runs.isEmpty()) result.append("\nPossible embedded text").append(runs);
+            else result.append("\nUnknown payload · No readable text recognized.");
+        }
         result.append("\n\nPacked bytes · ").append(bytes.size()).append("\n").append(hex(bytes.toByteArray()));
         if(n>0) result.append("\nRemaining bits · ").append(n).append(" (value ").append(bits).append(")");
         return result.toString();
@@ -82,17 +107,50 @@ public final class PagerPayload {
     }
     private static String report(String format,byte[] bytes) {
         String s=text(bytes);
+        if(s!=null) {
+            String weather=Ambient.decode(s);
+            if(weather!=null) return weather;
+        }
         return format+" · "+bytes.length+" bytes\n"+(s==null?"No readable Unicode text.":s)
             +"\n\nBytes\n"+hex(bytes);
     }
+    public static String inlineText(String input) {
+        if (input.length()>4096 || input.length()<4) return null;
+        String s=SEQUENCE.matcher(input.trim()).replaceFirst("");
+        if (!(s.startsWith("<~") || s.matches("[0-9A-Fa-f ]{6,}") ||
+              s.matches("[A-Za-z0-9+/_-]{6,}={0,2}"))) return null;
+        String result=inspect(s,false);
+        if (result.startsWith("Ambient weather")) return result;
+        int end=result.indexOf("\n\nBytes");
+        if(end<0 || result.contains("No readable Unicode")) return null;
+        String value=result.substring(result.indexOf('\n')+1,end);
+        return value.length()>=3 && PagerText.readable(value,false) ? result : null;
+    }
+    public static String logLine(String line) {
+        java.util.regex.Matcher m=LOG.matcher(line);
+        if(!m.find()) return line;
+        String data=line.substring(m.end());
+        String weather=Ambient.decode(data);
+        if(weather!=null) return m.group()+"\n"+weather;
+        if(m.group().contains(" PARTIAL")) return line;
+        boolean binary=m.group().contains(" BIN:");
+        String conversion=binary?inspect(data,true):inlineText(data);
+        if(conversion==null || conversion.contains("Unknown payload")) return line;
+        return m.group()+"\n"+conversion.split("\n\n(?:Packed bytes|Bytes)",2)[0];
+    }
     public static String inspect(String input, boolean binary) {
         if(input.length()>4096) return "Limit is 4096 characters.";
-        String s=input.trim();
+        String s=input.trim().replace("\r\n","\n");
+        int marker=s.lastIndexOf("\n\nOriginal\n");
+        if(marker>=0) s=s.substring(marker+11).trim();
+        if(s.startsWith("FLEX ") && (s.contains(" BIN: ") || s.contains(" BIN PARTIAL: "))) binary=true;
+        s=LOG.matcher(s).replaceFirst("");
+        s=SEQUENCE.matcher(s).replaceFirst("").trim();
         String weather=binary?null:Ambient.decode(s);
         if(weather!=null) return weather;
         if(s.isEmpty()) return "Paste encoded text or FLEX words.";
         String[] parts=s.split("\\s+");
-        if(binary || (parts.length>1 && WORD.matcher(parts[0]).matches() &&
+        if(binary || (parts.length>1 && (WORD.matcher(parts[0]).matches() || parts[0].equals("??????")) &&
             Arrays.stream(parts).allMatch(p -> WORD.matcher(p).matches() || p.equals("??????")))) return flex(parts);
         String compact=String.join("",parts);
         if(compact.matches("[01]{8,}") && compact.length()%8==0) {
