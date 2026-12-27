@@ -321,9 +321,9 @@ private fun BinaryLab(accent: Color, close: () -> Unit) {
             } else if(busy) Text("Replaying recorded channel…",color=accent)
             else {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    for(m in listOf("Hex","Base64","FLEX")) LogAction(if(m==mode)"✓ $m" else m,accent) {mode=m;output=""}
+                    for(m in listOf("Hex","Base64","FLEX","POCSAG")) LogAction(if(m==mode)"✓ $m" else m,accent) {mode=m;output=""}
                 }
-                Text(if(mode=="FLEX") "Complete 8-bit message only. Exclude headers." else "Paste payload or try the sample.",color=Palette.muted,fontSize=13.sp)
+                Text(if(mode=="POCSAG") "Paste the numeric page. Keep all spaces." else if(mode=="FLEX") "Complete 8-bit message only. Exclude headers." else "Paste payload or try the sample.",color=Palette.muted,fontSize=13.sp)
                 OutlinedTextField(value=input,onValueChange={input=it.take(24576);output=""},modifier=Modifier.fillMaxWidth(),maxLines=4,textStyle=TextStyle(color=Palette.ink))
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     for(c in listOf("Auto","UTF-8","UTF-16LE","UTF-16BE","windows-1252","ISO-8859-1","US-ASCII","Shift_JIS"))

@@ -208,6 +208,7 @@ public final class PagerPayload {
         return true;
     }
     public static String labInput(String raw,String mode,String charset) {
+        if(mode.equals("POCSAG"))return PagerText.numericReview(raw);
         String compact=raw.replaceAll("\\s+","");
         if(compact.isEmpty()||compact.length()>16384)return "Enter up to 16384 characters.";
         try {

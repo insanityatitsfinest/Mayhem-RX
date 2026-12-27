@@ -30,7 +30,7 @@ def find(label,click=True,attribute='text'):
 app='com.rocketgod.mayhem.rx'
 adb('shell','wm','size','432x960')
 adb('shell','wm','density','160')
-adb('install','-g','-r','Mayhem-RX-0.18.apk')
+adb('install','-g','-r','Mayhem-RX-0.19.apk')
 def launch():
     adb('shell','am','start','-W','-n',app+'/com.rocketgod.mayhem.MainActivity')
     time.sleep(5)

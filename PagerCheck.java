@@ -13,6 +13,10 @@ public class PagerCheck {
         if (!expected.equals(actual)) throw new AssertionError(actual);
     }
     public static void main(String[] args) {
+        String testPage = "TEST PAGE\nAfternoon service is complete.";
+        int[] packed=pack(testPage+"\004\004");
+        if (!PagerText.numericReview(PagerText.read(packed,packed.length,true)).endsWith(testPage) ||
+            PagerText.numericReview("12345".repeat(14)).contains("candidate")) throw new AssertionError("function zero");
         check("A\nB\nC", pack("A\r\nB\003C\000"), false);
         check("00000?????00000", new int[]{0,-1,0}, true);
         String text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(70);

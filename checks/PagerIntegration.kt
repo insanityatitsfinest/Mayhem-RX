@@ -8,6 +8,11 @@ fun main() {
     check(PagerTrace.analyze(endEntry,listOf(startEntry,endEntry)).contains("S8 passed · 2 fragment"))
     check(PagerTrace.analyze(endEntry,listOf(endEntry)).contains("Missing"))
     check(PagerTrace.analyze(endEntry,listOf(startEntry.copy(hz=99L),endEntry)).contains("Missing"))
+    check(PagerTrace.forCard(endEntry.page,100L,2L).contains("Fragment only"))
+    PagerTrace.add("multi",100L,3840000,startEntry.page)
+    PagerTrace.add("multi",100L,3840000,endEntry.page)
+    check(PagerTrace.forCard(endEntry.page,100L,System.currentTimeMillis()).contains("2 fragment"))
+    PagerTrace.clear()
     println("Multipart checks passed")
     PagerClip.arm(true)
     val block = ByteArray(65536) { it.toByte() }

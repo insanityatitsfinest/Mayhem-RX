@@ -4,6 +4,39 @@ package com.rocketgod.mayhem.core.pager;
 public final class PagerText {
     private static final String NUM = "0123456789*U -)(";
 
+    // Function bits are a hint. Only override numeric after checking the raw
+    // septets, before the renderer can discard controls and make noise look clean.
+    public static boolean strongAlpha(int[] words,int count,String rendered) {
+        if(count<7 || rendered.length()<18 || !readable(rendered,false))return false;
+        int letters=0,spaces=0;
+        boolean ended=false;
+        for(int i=0;i+7<=count*20;i+=7) {
+            int v=0;
+            for(int j=0;j<7;j++) {
+                int pos=i+j,w=words[pos/20];
+                if(w<0)return false;
+                v|=((w>>>(19-pos%20))&1)<<j;
+            }
+            if(v==0||v==3||v==4||v==23){ended=true;continue;}
+            if(ended || v==127 || (v<32 && v!=9 && v!=10 && v!=13))return false;
+            if(Character.isLetter(v))letters++;
+            if(Character.isWhitespace(v))spaces++;
+        }
+        return letters*2>=rendered.length() && spaces>=2;
+    }
+    public static String numericReview(String digits) {
+        digits=digits.replace("\r","").replace("\n","");
+        if(digits.length()<35 || digits.length()>16000)return "Paste an original long POCSAG numeric page.";
+        int[] words=new int[(digits.length()+4)/5];
+        for(int i=0;i<words.length*5;i++) {
+            int v=NUM.indexOf(i<digits.length()?digits.charAt(i):' ');
+            if(v<0)return "Invalid numeric symbol. Keep original spaces.";
+            words[i/5]=(words[i/5]<<4)|(Integer.reverse(v)>>>28);
+        }
+        String t=read(words,words.length,false);
+        return strongAlpha(words,words.length,t)?"POCSAG · 7-bit candidate\n"+t:"No confident text. Keep original digits.";
+    }
+
     public static String read(int[] words, int count, boolean numeric) {
         int width = numeric ? 4 : 7;
         StringBuilder out = new StringBuilder();

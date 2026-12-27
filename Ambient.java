@@ -10,7 +10,7 @@ public final class Ambient {
     private static final Pattern TAG = Pattern.compile("\\s*\\[\\d{1,4}\\]$");
     private static final Pattern SHORT = Pattern.compile("~&=.[!-']|~\\+=.[!-']");
     private static final Pattern LONG = Pattern.compile("~G1..[!-'].");
-    private static final Pattern LABEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9 .,'/-]{0,31}");
+    private static final Pattern LABEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_ .,'/-]{0,31}");
     private static final Pattern CODE = Pattern.compile("[A-Z0-9]{2,4}");
     private static final String[] DAYS = {"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
 
@@ -83,6 +83,7 @@ public final class Ambient {
         if(!combo) {
             label=s.substring(off+17).trim();
             if (label.endsWith(".")) label=label.substring(0,label.length()-1).trim();
+            if(label.isEmpty() && !extended && off==5) label="Station unknown";
             if(!LABEL.matcher(label).matches()) return null;
         }
         int day=s.charAt(start+(extended?5:4))-'!';

@@ -319,7 +319,7 @@ index ef2c6ea..4332e65 100644
  
  /** Where decoders report: a page, and every sync they lock (so the hunter knows a channel is really a pager). */
 diff --git a/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt b/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
-index ca4df6e..37a3bc7 100644
+index ca4df6e..891a450 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/core/pager/PocsagDecoder.kt
 @@ -7,10 +7,19 @@ package com.rocketgod.mayhem.core.pager
@@ -400,7 +400,8 @@ index ca4df6e..37a3bc7 100644
 +            val num = PagerText.read(chunks, nChunks, true)
 +            val alpha = PagerText.read(chunks, nChunks, false)
              val kind = when (func) {
-                 0 -> PageKind.NUMERIC
+-                0 -> PageKind.NUMERIC
++                0 -> if (errs == 0 && PagerText.strongAlpha(chunks,nChunks,alpha)) PageKind.ALPHA else PageKind.NUMERIC
                  3 -> PageKind.ALPHA
 -                else -> if (alpha.length >= 2 && looksLikeText(alpha)) PageKind.ALPHA else PageKind.NUMERIC
 +                else -> if (alpha.length >= 2 && looksLikeText(alpha.replace("?", ""))) PageKind.ALPHA else PageKind.NUMERIC
@@ -451,7 +452,7 @@ index ca4df6e..37a3bc7 100644
          fun looksLikeText(s: String): Boolean {
              if (s.isEmpty()) return false
 diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
-index 57d8a88..b9d99da 100644
+index 57d8a88..4dbbc73 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/ui/PacketScreens.kt
 @@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
@@ -677,7 +678,7 @@ index 57d8a88..b9d99da 100644
      val edge = when {
          m.alert -> Palette.danger
          p.kind == PageKind.ALPHA -> accent
-@@ -521,7 +621,21 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+@@ -521,7 +621,22 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
          Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape)
              .background(if (m.alert) Brush.horizontalGradient(listOf(Palette.danger.copy(alpha = 0.16f), Palette.surface), endX = 900f) else Brush.horizontalGradient(listOf(Palette.surface, Palette.surface)))
              .border(1.dp, if (m.alert) Palette.danger.copy(alpha = 0.75f) else Palette.line, shape)
@@ -688,6 +689,7 @@ index 57d8a88..b9d99da 100644
 +                    p.kind != PageKind.BINARY && p.kind != PageKind.ALPHA -> ""
 +                    weather != null -> (if (p.errors > 0) "PARTIAL · unverified forecast\n" else "") + weather
 +                    p.errors > 0 -> "Partial page · check gaps against original"
++                    p.kind == PageKind.BINARY -> com.rocketgod.mayhem.core.pager.PagerTrace.forCard(p,m.hz,m.at)
 +                    payload != null -> payload
 +                    p.text.any { it.isWhitespace() } && PagerText.readable(p.text, false) -> ""
 +                    else -> PagerPayload.inspect(p.text, false).takeUnless {
@@ -700,7 +702,7 @@ index 57d8a88..b9d99da 100644
      ) {
          // the edge glows in its color, except for tone-only pages, which have nothing to read
          Box(Modifier.width(4.dp).fillMaxHeight().background(edge).drawBehind {
-@@ -529,16 +643,21 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+@@ -529,16 +644,21 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
          })
          Column(Modifier.weight(1f).padding(start = d.dp(10f), end = d.dp(10f), top = d.dp(7f), bottom = d.dp(8f))) {
              Row(verticalAlignment = Alignment.CenterVertically) {
@@ -725,7 +727,7 @@ index 57d8a88..b9d99da 100644
              }
              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = d.dp(5f))) {
                  if (p.capcode >= 0) {
-@@ -559,6 +678,14 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+@@ -559,6 +679,14 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
                          .clickable { f.hz = if (hzOn) null else m.hz }.padding(horizontal = d.dp(6f), vertical = d.dp(2f)))
              }
              val body = when {
@@ -740,7 +742,7 @@ index 57d8a88..b9d99da 100644
                  p.text.isNotBlank() -> p.text
                  p.kind == PageKind.TONE -> "tone only (beep)"
                  p.errors > 0 -> "unreadable: too much of it was lost on the air"
-@@ -572,7 +699,7 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
+@@ -572,7 +700,7 @@ private fun PageCard(r: PageRow, accent: Color, f: PagerFilter) {
  
  /** A feed toggle: lit when what it names is shown. */
  @Composable

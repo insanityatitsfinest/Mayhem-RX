@@ -1,4 +1,8 @@
-# Mayhem RX 0.18 • Android Audio extension
+# Mayhem RX 0.19 • Android Audio extension
+
+## Pager 0.19
+
+POCSAG function 0 now allows a 7-bit reading when a long clean message passes strict character checks. LAB → POCSAG can reinterpret earlier numeric displays. Keep spaces and digits intact. Tap a final FLEX binary card with logging on to inspect matching fragments as a group. A first-fragment-only check leaves the joined bytes provisional.
 
 ## Pager 0.18
 

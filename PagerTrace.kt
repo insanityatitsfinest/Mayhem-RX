@@ -34,6 +34,16 @@ object PagerTrace {
         }
     }
     // Only use records in the current review or explicitly selected for export.
+    fun forCard(p: PagerPage, hz: Long, at: Long): String {
+        val scope = snapshot()
+        val end = scope.filter { e -> e.source=="multi" && e.hz==hz && e.page.capcode==p.capcode &&
+            e.page.where==p.where && e.page.text==p.text && e.page.kind==PageKind.BINARY }
+            .minByOrNull { kotlin.math.abs(it.at-at) }
+        if(end!=null && kotlin.math.abs(end.at-at)<30000L) return analyze(end,scope,true)
+        if(p.where.contains("fragment start · final")) return Entry(1,at,"card",hz,0,p,p.text.length).let { analyze(it,listOf(it),true) }
+        return "Fragment only · matching log unavailable. Keep logging on to assemble the message."
+    }
+
     fun analyze(end: Entry, scope: List<Entry>, lab: Boolean = false): String {
         val p = end.page
         if (p.kind != PageKind.BINARY || p.errors != 0 || end.clipped) return end.conversion()
@@ -84,7 +94,10 @@ object PagerTrace {
         }
         val data = out.toByteArray()
         val valid = (data.sumOf { it.toInt() and 255 }.inv() and 255) == (control ushr 13)
-        return (if(valid) "S8 passed" else "Provisional · S8 mismatch") +
+        val firstBytes = chain.first().page.text.trim().split(" ").size*21
+        val firstOnly = !valid && chain.size>1 && firstBytes%8==0 &&
+            (data.take(firstBytes/8).sumOf { it.toInt() and 255 }.inv() and 255) == (control ushr 13)
+        return (if(valid) "S8 passed" else if(firstOnly) "Provisional · S8 matches first fragment only" else "Provisional · S8 mismatch") +
             " · ${chain.size} fragment(s)\n" + (if(lab) PagerPayload.lab(data,"Auto") else PagerPayload.report("FLEX",data))
     }
     private val rows = java.util.ArrayDeque<Entry>()
@@ -113,7 +126,7 @@ object PagerTrace {
     fun json(selected: List<Entry>, bodies: Boolean): String {
         val aliases = mutableMapOf<Pair<String,Long>, Int>()
         return buildString {
-            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.18\", \"includesContent\":$bodies,\n  \"pages\":[\n")
+            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.19\", \"includesContent\":$bodies,\n  \"pages\":[\n")
             selected.sortedBy { it.id }.forEachIndexed { i,e ->
                 val p = e.page
                 if (i > 0) append(",\n")
