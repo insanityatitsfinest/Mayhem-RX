@@ -1,5 +1,7 @@
 # Mayhem RX 0.8 • Android Audio extension
  
+[Full coverage checklist](COVERAGE.md) • [HackRF field guide](RECEIVER-GUIDE.md) • [Optional local WSJT-X helper](desktop/README.md)
+ 
 **Start here** — Tap **Find** in the bottom bar. Search by activity or protocol, such as weather, IQ, FT8, 16-QAM or Morse. Star a result to pin it, or choose Recent for the last eight destinations. Tap Browse in Audio to see the extended modes. Customize bottom bar moved inside Find. Android Back dismisses the finder while the current receiver keeps running.
 
 Unofficial modifications dated 2026-12-26 for RocketGod-git/mayhem-mobile 0.9.107

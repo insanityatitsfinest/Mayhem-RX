@@ -110,6 +110,10 @@ The upstream description counts 379 rtl_433 device protocols. The [Android regis
 
 For a phone, prioritize reliable capture and reproducible test files before heavy parallel decoding. The always-on desktop can process recorded files later. No desktop service or automatic upload is enabled here.
 
+## Added profiles in 0.7 and navigation in 0.8
+
+Find and Audio → Browse now include Pulse, Grid and Signals alongside the original seven categories. Pulse includes 4-PAM, 8-PSK, OQPSK, GFSK and GMSK. Grid includes 16-APSK and 32 through 256 rectangular QAM profiles. Signals includes ISB, DTMF, CCIR, ZVEI-1 and WWV pulse classification. See the [status matrix](COVERAGE.md) for the limitations of each one.
+
 ## Detector benchmark for 0.6
 
 Each row compares 4,096 decisions per condition at 1,200 Bd and 48 kS/s with four offsets into the first symbol. Clean uses rectangular test symbols. Noise uses independent Gaussian components with standard deviation 2 in the generator's IQ units. The last column adds 25 Hz carrier error. Scores allow a one-symbol alignment correction per 32-symbol block after acquisition. Results rounded to one decimal place. This checks detector decisions only. No RF front end, live channel filtering, fading, multipath, pulse shaping, sample loss or packet validation is included. Source in [Bench.java](Bench.java).
