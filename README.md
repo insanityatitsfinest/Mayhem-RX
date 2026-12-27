@@ -1,4 +1,8 @@
-# Mayhem RX 0.16 • Android Audio extension
+# Mayhem RX 0.17 • Android Audio extension
+
+## Pager 0.17
+
+Open LOG and tap the final BIN row to assemble matching 8-bit fragments in the snapshot. Export all matching fragments together for the same analysis. Up to 12 fragments within 240 seconds are considered. S8 mismatches remain provisional. Decoding supports bounded gzip and zlib text, ZIP/PNG/PDF signature hints and eight-entry weather phrase tables. No automatic decryption.
 
 ## Pager 0.16
 

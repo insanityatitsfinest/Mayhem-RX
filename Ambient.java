@@ -31,6 +31,15 @@ public final class Ambient {
         String cleaned=raw.replace('’',(char)39).replace('‘',(char)39).replace('“','"').replace('”','"');
         int prefix=cleaned.indexOf('~');
         String s=TAG.matcher(cleaned.substring(prefix).trim()).replaceFirst("").trim();
+        if(s.startsWith("~J") && s.length()==212) {
+            StringBuilder result=new StringBuilder("Ambient weather · phrase table (locations unknown)");
+            for(int i=4;i<212;i+=26) {
+                String phrase=s.substring(i,i+25).trim();
+                if(!phrase.matches("[ -~]+") || !phrase.matches(".*[A-Za-z]{2,}.*")) return null;
+                result.append("\n").append(1+(i-4)/26).append(". ").append(phrase);
+            }
+            return result.toString();
+        }
         if(s.endsWith(" .")) s=s.substring(0,s.length()-2).trim();
         if (s.indexOf('~',1)>=0 && !s.startsWith("~'=")) {
             StringBuilder reports=new StringBuilder();

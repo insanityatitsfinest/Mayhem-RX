@@ -33,6 +33,60 @@ object PagerTrace {
                 ?: if (PagerText.readable(page.text,false)) "Displayed as text" else PagerPayload.inspect(page.text,false)
         }
     }
+    // Only use records in the current review or explicitly selected for export.
+    fun analyze(end: Entry, scope: List<Entry>): String {
+        val p = end.page
+        if (p.kind != PageKind.BINARY || p.errors != 0 || end.clipped) return end.conversion()
+        fun header(e: Entry) = e.page.where.substringAfter(" · header ","").substringBefore(" ").toIntOrNull(16)
+        val h = header(end) ?: return end.conversion()
+        if (!p.where.contains("K12 pass")) return end.conversion()
+        if (h and 4096 != 0) return "Continued fragment · inspect final row for assembly"
+        val chain = mutableListOf<Entry>()
+        for (e in scope.sortedByDescending { it.id }) {
+            if (e.id > end.id || e.page.kind != PageKind.BINARY || e.page.capcode != p.capcode ||
+                e.hz != end.hz || e.source != end.source || e.page.rate != p.rate) continue
+            val f = header(e) ?: break
+            if ((f ushr 15) != (h ushr 15)) continue
+            if (end.at-e.at !in 0L..240000L || e.clipped || e.page.errors != 0 ||
+                !e.page.where.contains("K12 pass") || (chain.isNotEmpty() && f and 4096 == 0)) break
+            chain.add(e)
+            if ((f ushr 13) and 3 == 3 || chain.size >= 12) break
+        }
+        chain.reverse()
+        if (chain.isEmpty() || chain.last().id != end.id ||
+            chain.withIndex().any { (i,e) -> ((header(e)!! ushr 13) and 3) != (if(i==0) 3 else (i-1)%3) })
+            return "Missing or out-of-order fragments · include all matching rows"
+        val first = chain.first().page.where
+        if (!first.contains(" · 8 bits per unit")) return end.conversion()
+        val control = first.substringAfter(" · header ").substringAfter(" ").substringBefore(" ").toIntOrNull(16)
+            ?: return end.conversion()
+        val out = java.io.ByteArrayOutputStream()
+        for (e in chain) {
+            val words = e.page.text.trim().split(" ").map { it.toIntOrNull(16) ?: return end.conversion() }
+            val last = words.last()
+            val fill = if (e.id != end.id) 0 else Integer.numberOfLeadingZeros(
+                if (last ushr 20 == 0) last else last xor 0x1fffff) - 11
+            val bits = words.size*21-fill
+            if (bits <= 0 || bits%8 != 0) return "Uncertain byte boundary · original retained"
+            var left = bits/8
+            var acc = 0
+            var count = 0
+            for (word in words) {
+                acc = acc or (word shl count)
+                count += 21
+                while (count >= 8 && left > 0) {
+                    out.write(acc and 255)
+                    acc = acc ushr 8
+                    count -= 8
+                    left--
+                }
+            }
+        }
+        val data = out.toByteArray()
+        val valid = (data.sumOf { it.toInt() and 255 }.inv() and 255) == (control ushr 13)
+        return (if(valid) "S8 passed" else "Provisional · S8 mismatch") +
+            " · ${chain.size} fragment(s)\n" + PagerPayload.report("FLEX",data)
+    }
     private val rows = java.util.ArrayDeque<Entry>()
     private var serial = 0L
     @Volatile var enabled = true
@@ -59,7 +113,7 @@ object PagerTrace {
     fun json(selected: List<Entry>, bodies: Boolean): String {
         val aliases = mutableMapOf<Pair<String,Long>, Int>()
         return buildString {
-            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.16\", \"includesContent\":$bodies,\n  \"pages\":[\n")
+            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.17\", \"includesContent\":$bodies,\n  \"pages\":[\n")
             selected.sortedBy { it.id }.forEachIndexed { i,e ->
                 val p = e.page
                 if (i > 0) append(",\n")
@@ -74,7 +128,7 @@ object PagerTrace {
                 if (bodies && p.kind != PageKind.SECURE) {
                     append(",\"diagnostics\":" + quote(p.diagnostics))
                     append(",\"frame\":" + quote(p.where) + ",\"messageKey\":" + quote(p.key))
-                    append(",\"original\":" + quote(p.text) + ",\"conversion\":" + quote(e.conversion()))
+                    append(",\"original\":" + quote(p.text) + ",\"conversion\":" + quote(analyze(e,selected)))
                 }
                 append("}")
             }

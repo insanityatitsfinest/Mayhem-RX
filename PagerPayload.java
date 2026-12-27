@@ -105,7 +105,29 @@ public final class PagerPayload {
         }
         return out.toByteArray();
     }
-    private static String report(String format,byte[] bytes) {
+    public static String report(String format,byte[] bytes) {
+        if(bytes.length>=2) {
+            int a=bytes[0]&255,b=bytes[1]&255;
+            boolean gzip=a==31 && b==139;
+            boolean zlib=a==120 && (256*a+b)%31==0;
+            if(gzip || zlib) {
+                java.io.InputStream raw=new java.io.ByteArrayInputStream(bytes);
+                try(java.io.InputStream in=gzip?new java.util.zip.GZIPInputStream(raw):new java.util.zip.InflaterInputStream(raw)) {
+                    ByteArrayOutputStream out=new ByteArrayOutputStream();
+                    byte[] buf=new byte[2048];
+                    int n;
+                    while((n=in.read(buf))!=-1) {
+                        if(out.size()+n>65536) return "Expansion exceeds 64 KiB · stopped";
+                        out.write(buf,0,n);
+                    }
+                    String t=text(out.toByteArray());
+                    if(t!=null) return format+" · "+(gzip?"gzip":"zlib")+" · "+out.size()+" bytes\n"+t+"\n\nBytes\n"+hex(bytes);
+                } catch(java.io.IOException ignored) { /* preserve unrecognized input */ }
+            }
+            if(bytes.length>=4 && a==80 && b==75 && bytes[2]==3 && bytes[3]==4) format+=" · ZIP signature";
+            if(bytes.length>=4 && a==137 && b==80 && bytes[2]==78 && bytes[3]==71) format+=" · PNG signature";
+            if(bytes.length>=4 && a==37 && b==80 && bytes[2]==68 && bytes[3]==70) format+=" · PDF signature";
+        }
         String s=text(bytes);
         if(s!=null) {
             String weather=Ambient.decode(s);

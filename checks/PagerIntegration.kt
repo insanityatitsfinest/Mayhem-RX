@@ -1,6 +1,14 @@
 import com.rocketgod.mayhem.core.pager.*
 
 fun main() {
+    fun partEntry(id:Long, header:String, body:String) = PagerTrace.Entry(id,id,"multi",100L,3840000,
+        PagerPage("FLEX","6400",7L,PageKind.BINARY,body,"test · header "+header+" · K12 pass · 8 bits per unit"),body.length,"")
+    val startEntry=partEntry(1,"007000 17C080",List(8){"000000"}.joinToString(" "))
+    val endEntry=partEntry(2,"000000","1FFF41")
+    check(PagerTrace.analyze(endEntry,listOf(startEntry,endEntry)).contains("S8 passed · 2 fragment"))
+    check(PagerTrace.analyze(endEntry,listOf(endEntry)).contains("Missing"))
+    check(PagerTrace.analyze(endEntry,listOf(startEntry.copy(hz=99L),endEntry)).contains("Missing"))
+    println("Multipart checks passed")
     PagerClip.arm(true)
     val block = ByteArray(65536) { it.toByte() }
     repeat(490) { PagerClip.feed(block,block.size,930500000L,3840000,false) }

@@ -145,7 +145,7 @@ private fun LogReview(accent: Color, close: () -> Unit) {
     preview?.let { e ->
         LogWindow({ preview=null }) {
             Text("Review record",color=accent,fontSize=20.sp)
-            Text(remember(e) { PagerTrace.json(listOf(e),bodies=true) },color=Palette.ink,fontSize=13.sp,
+            Text(remember(e) { PagerTrace.analyze(e,records) + "\n\nRecord details\n" + PagerTrace.json(listOf(e),bodies=true) },color=Palette.ink,fontSize=13.sp,
                 modifier=Modifier.weight(1f).verticalScroll(rememberScrollState()))
             LogAction("Back",accent) { preview=null }
         }
