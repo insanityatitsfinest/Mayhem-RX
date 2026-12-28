@@ -1,4 +1,14 @@
-# Mayhem RX 0.22 • Android Audio extension
+# Mayhem RX 0.23 • Android Audio extension
+
+## Devices 0.23
+
+Adds 14 receive-only decoders using [rtl_433 source](https://github.com/merbanan/rtl_433/tree/72016d76502fa34155f5e4b021cefc83ebc789ef/src/devices) under GPL-2.0-or-later. The exact sources, original credits and license are in the pinned repository. Rebuild with build.sh on Linux with JDK 21, Android SDK 37, Android NDK and GCC installed. Set ANDROID_NDK_HOME to the NDK directory. The native library is built for four Android ABIs. No external decoding server is used.
+
+- Weather and cooking include Vion C6500, Davis Vantage Pro2/Vue and Pro 1, TS-808x, TFA 30.3252 V2 and ThermoMaven WTP.
+- Tires include Schrader FSK, solar valve caps and Careud U901-T/M3-B-WI.
+- Other devices include Baylan UM-1, Power Smart blinds, Telco awnings, Malibu Surf Band and First Alert OneLink. OneLink is experimental telemetry only. Never rely on this app for smoke or carbon monoxide warnings.
+
+Frequency hints are variant-specific. Reception depends on tuning, signal quality and channel bandwidth. The Davis decoder can read packets on the current channel and does not follow a hopping sequence. A matching checksum or repeated message does not guarantee accuracy. NativeCheck tests input bounds and zero data for all 14, and positive and damaged frames for four. No live RF validation is implied.
 
 ## Devices 0.22
 

@@ -2,7 +2,7 @@ name: Phone navigation check
 on:
   push:
     branches: [main]
-    paths: ['SensorExtras.kt', 'devices.patch', 'checks/DeviceIntegration.kt', 'checks/PagerIntegration.kt', 'checks/navigation.py', '.github/workflows/navigation.yml']
+    paths: ['native/**', 'checks/NativeCheck.java', 'SensorExtras.kt', 'devices.patch', 'checks/DeviceIntegration.kt', 'checks/PagerIntegration.kt', 'checks/navigation.py', '.github/workflows/navigation.yml']
   workflow_run:
     workflows: ["Mayhem RX test build"]
     types: [completed]
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: QA run ID with version 0.22
+        description: QA run ID with version 0.23
         required: true
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ inputs.source || github.event.workflow_run.id }}
-          name: Mayhem-RX-0.22
+          name: Mayhem-RX-0.23
       - name: Allow runner access to its virtual Android device
         run: |
           sudo chown "$USER" /dev/kvm
@@ -86,5 +86,7 @@ jobs:
           python3 -c 'import json; data=json.load(open("trace-test.json")); assert len(data["pages"])==2 and data["pages"][0]["baud"]==3200'
           git -C mobile apply --whitespace=nowarn "$PWD/devices.patch"
           radio=mobile/app/src/main/java/com/rocketgod/mayhem/core/r433
-          kotlinc "$radio"/{Bits,Device}.kt SensorExtras.kt checks/DeviceIntegration.kt -include-runtime -d devices.jar
-          java -jar devices.jar
+          bash native/build.sh "$PWD"
+          javac -d classes native/RxSensors.java
+          kotlinc -cp classes native/Published.kt "$radio"/{Bits,Device}.kt SensorExtras.kt checks/DeviceIntegration.kt -include-runtime -d devices.jar
+          java -Djava.library.path=host -cp classes:devices.jar com.rocketgod.mayhem.core.r433.DeviceIntegrationKt

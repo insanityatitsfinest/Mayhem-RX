@@ -38,6 +38,13 @@ fun main() {
     noise.run(false, train)
     check(noise.stats.badChecksum == 0 && noise.stats.bursts == 1)
     sensorChecks()
+    check(publishedSensors.map { it.num }.toSet().size == 14)
+    val meter = BitBuffer()
+    "aad391d3914716080091620000f7a2".forEach { c -> for (i in 3 downTo 0) meter.addBit((c.digitToInt(16) shr i) and 1) }
+    val baylan = publishedSensors.single { it.num == 399 }
+    val frames = mutableListOf<R433Data>()
+    check(baylan.decode(baylan,meter,DecodeCtx { frames.add(it) }) == 1)
+    check(frames.single()["model"] == "Baylan-UM1")
     println("Devices checks passed")
 }
 

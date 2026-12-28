@@ -12,6 +12,7 @@ git -C "$tmp/mobile" checkout -q --detach FETCH_HEAD
 git -C "$tmp/mobile" apply --whitespace=nowarn "$PWD/audio.patch"
 git -C "$tmp/mobile" apply --whitespace=nowarn "$PWD/pager.patch"
 git -C "$tmp/mobile" apply --whitespace=nowarn "$PWD/devices.patch"
+bash native/build.sh "$tmp" android
 cp SensorExtras.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/core/r433/"
 cp PagerText.java Ambient.java PagerPayload.java "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/core/pager/"
 cp PagerTrace.kt PagerClip.kt RxTraceRadio.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/core/pager/"
@@ -22,9 +23,10 @@ cmp RxFinder.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/ui/RxFinder.
 out="$PWD"
 cd "$tmp/mobile"
 # Independent Android identity, side by side with Mayhem Test and the upstream build.
-sed -i 's/applicationIdSuffix = ".test"/applicationIdSuffix = ".rx"/; s/versionNameSuffix = "-test"/versionNameSuffix = "-rx"/; s/versionName = "0.9.107"/versionName = "0.22"/' app/build.gradle.kts
+sed -i 's/applicationIdSuffix = ".test"/applicationIdSuffix = ".rx"/; s/versionNameSuffix = "-test"/versionNameSuffix = "-rx"/; s/versionName = "0.9.107"/versionName = "0.23"/' app/build.gradle.kts
 sed -i 's/Mayhem Test/Mayhem RX/' app/src/qa/res/values/strings.xml
 sed -i '/AppUpdates.check(this)/d' app/src/main/java/com/rocketgod/mayhem/MainActivity.kt
-export VERSION_CODE=122
+export VERSION_CODE=123
 bash gradlew --no-daemon -PincludeTroll=false :app:assembleQa
-cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.22.apk"
+cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.23.apk"
+for abi in arm64-v8a armeabi-v7a x86_64 x86; do unzip -Z1 "$out/Mayhem-RX-0.23.apk" | grep -Fx "lib/$abi/librxsensors.so"; done
