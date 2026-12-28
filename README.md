@@ -1,4 +1,8 @@
-# Mayhem RX 0.23 • Android Audio extension
+# Mayhem RX 0.24 • Android Audio extension
+
+## Devices 0.24
+
+Portrait mode opens the protocol list full-screen. The filtered count updates during search. Includes the 14 decoders from the 0.23 test build.
 
 ## Devices 0.23
 

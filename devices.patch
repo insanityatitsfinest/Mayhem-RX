@@ -108,10 +108,31 @@ index 0346a72..ef11f3f 100644
      }
  }
 diff --git a/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt b/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
-index 446ea44..8df6afb 100644
+index 446ea44..bdac6cb 100644
 --- a/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
 +++ b/app/src/main/java/com/rocketgod/mayhem/ui/DevicesScreen.kt
-@@ -129,7 +129,7 @@ fun DevicesScreen(accent: Color) {
+@@ -99,6 +99,8 @@ fun DevicesScreen(accent: Color) {
+     val wf = waterfallOn(MayhemApp.DEVICES, phoneDefault = true)
+     val onWaterfall = { Apps.setWaterfall(MayhemApp.DEVICES, !wf) }
+     var full by remember { mutableStateOf(false) }
++    val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
++        android.content.res.Configuration.ORIENTATION_PORTRAIT
+     /** The kinds to show, with how many of each, and HOP. */
+     @Composable
+     fun filterRow(modifier: Modifier) {
+@@ -114,7 +116,10 @@ fun DevicesScreen(accent: Color) {
+     fun switcher(modifier: Modifier) {
+         Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(d.dp(6f))) {
+             SegBar(listOf("${heard.size} DEVICE${if (heard.size == 1) "" else "S"}", "${Devices.protocols.size} PROTOCOLS"), if (showProtocols) 1 else 0, accent,
+-                Modifier.weight(1f).fillMaxHeight()) { showProtocols = it == 1 }
++                Modifier.weight(1f).fillMaxHeight()) {
++                    showProtocols = it == 1
++                    if (showProtocols && portrait) full = true
++                }
+             ToggleBox(if (paused != null) "RESUME" else "PAUSE", paused != null, accent, Modifier.fillMaxHeight()) { paused = if (paused == null) live else null }
+             IconBox(ClearIcon, "Clear", Modifier.fillMaxHeight()) { Devices.proc.clear(); sel = null; if (paused != null) paused = emptyList() }
+         }
+@@ -129,7 +134,7 @@ fun DevicesScreen(accent: Color) {
          // the card keeps its height; the waterfall and the device cards split the rest evenly
          share = true, noVisual = !wf,
          face = {
@@ -120,7 +141,7 @@ index 446ea44..8df6afb 100644
                  freq = freq, meter = level / 40f, left = "SIGNAL +%.0f dB".format(level), right = if (rep.span > 0) "${rep.followed} bursts followed" else "listening",
                  lamp = {
                      when {
-@@ -156,8 +156,8 @@ fun DevicesScreen(accent: Color) {
+@@ -156,15 +161,15 @@ fun DevicesScreen(accent: Color) {
                  val lo = (freq - rep.span / 2) / 1e6; val hi = (freq + rep.span / 2) / 1e6
                  Text("WATCHING %.2f–%.2f MHz".format(lo, hi) + (if (rep.zwave.isNotEmpty()) " · Z-WAVE ${rep.zwave.joinToString(", ") { "%.2f".format(java.util.Locale.US, it) }}" else "") + (if (rep.channels > 0) " · TUNED TO ${rep.channels} BURST${if (rep.channels == 1) "" else "S"} NOW" else ""),
                      color = Palette.ink, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = d.sp(10f), letterSpacing = 1.sp)
@@ -131,3 +152,20 @@ index 446ea44..8df6afb 100644
              } else Text("listening…", color = Palette.muted, fontFamily = Mono, fontSize = d.sp(10f))
              switcher(Modifier.fillMaxWidth())
          }
+         FullWindow({ full = true }, Modifier.fillMaxWidth().weight(1f)) { stage(Modifier.fillMaxSize()) }
+     }
+     // full screen: the title and its exit on top, the kinds and the switcher under them, then the cards
+-    if (full) FullscreenPanel(if (showProtocols) "DEVICES · ${Devices.protocols.size} PROTOCOLS" else "DEVICES · ${heard.size} HEARD", accent, onClose = { full = false }) {
++    if (full) FullscreenPanel(if (showProtocols) "DEVICES · ${Devices.protocols.size} PROTOCOLS" else "DEVICES · ${heard.size} HEARD", accent, onClose = { full = false; if (portrait) showProtocols = false }) {
+         filterRow(Modifier.fillMaxWidth().padding(bottom = d.dp(6f)))
+         switcher(Modifier.fillMaxWidth().padding(bottom = d.dp(6f)))
+         stage(Modifier.fillMaxWidth().weight(1f))
+@@ -356,7 +361,7 @@ private fun ProtocolList(protocols: List<R433Protocol>, modifier: Modifier) {
+                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.paper)
+                             .border(1.dp, Palette.line, RoundedCornerShape(10.dp)).padding(horizontal = d.dp(12f), vertical = d.dp(9f)),
+                         decorationBox = { inner -> Box { if (find.isEmpty()) Text("find a maker, model or band", color = Palette.muted, fontFamily = Mono, fontSize = d.sp(13f)); inner() } })
+-                    Text("All of these run on every burst at once, so there is nothing to pick. Bursts none of them claim still show, by their timings.",
++                    Text("${shown.size} listed · Search filters this list only",
+                         color = Palette.muted, fontFamily = Mono, fontSize = d.sp(11f), modifier = Modifier.padding(horizontal = d.dp(2f)))
+                 }
+             }

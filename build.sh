@@ -23,10 +23,10 @@ cmp RxFinder.kt "$tmp/mobile/app/src/main/java/com/rocketgod/mayhem/ui/RxFinder.
 out="$PWD"
 cd "$tmp/mobile"
 # Independent Android identity, side by side with Mayhem Test and the upstream build.
-sed -i 's/applicationIdSuffix = ".test"/applicationIdSuffix = ".rx"/; s/versionNameSuffix = "-test"/versionNameSuffix = "-rx"/; s/versionName = "0.9.107"/versionName = "0.23"/' app/build.gradle.kts
+sed -i 's/applicationIdSuffix = ".test"/applicationIdSuffix = ".rx"/; s/versionNameSuffix = "-test"/versionNameSuffix = "-rx"/; s/versionName = "0.9.107"/versionName = "0.24"/' app/build.gradle.kts
 sed -i 's/Mayhem Test/Mayhem RX/' app/src/qa/res/values/strings.xml
 sed -i '/AppUpdates.check(this)/d' app/src/main/java/com/rocketgod/mayhem/MainActivity.kt
-export VERSION_CODE=123
+export VERSION_CODE=124
 bash gradlew --no-daemon -PincludeTroll=false :app:assembleQa
-cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.23.apk"
-for abi in arm64-v8a armeabi-v7a x86_64 x86; do unzip -Z1 "$out/Mayhem-RX-0.23.apk" | grep -Fx "lib/$abi/librxsensors.so"; done
+cp app/build/outputs/apk/qa/*.apk "$out/Mayhem-RX-0.24.apk"
+for abi in arm64-v8a armeabi-v7a x86_64 x86; do unzip -Z1 "$out/Mayhem-RX-0.24.apk" | grep -Fx "lib/$abi/librxsensors.so"; done

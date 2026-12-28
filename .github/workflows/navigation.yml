@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: QA run ID with version 0.23
+        description: QA run ID with version 0.24
         required: true
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ inputs.source || github.event.workflow_run.id }}
-          name: Mayhem-RX-0.23
+          name: Mayhem-RX-0.24
       - name: Allow runner access to its virtual Android device
         run: |
           sudo chown "$USER" /dev/kvm
