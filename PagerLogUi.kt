@@ -29,6 +29,7 @@ import com.rocketgod.mayhem.core.pager.PagerEngine
 import com.rocketgod.mayhem.core.pager.PagerTrace
 import com.rocketgod.mayhem.core.pager.PagerClip
 import com.rocketgod.mayhem.core.pager.PagerPayload
+import com.rocketgod.mayhem.core.pager.PagerCipher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -272,6 +273,10 @@ private fun BinaryLab(accent: Color, close: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
+    var algorithm by remember { mutableStateOf("AES-CBC") }
+    var cipherKey by remember { mutableStateOf("") }
+    var cipherIv by remember { mutableStateOf("") }
+    var decryptOpen by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var guide by remember { mutableStateOf(false) }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -316,6 +321,7 @@ private fun BinaryLab(accent: Color, close: () -> Unit) {
                     "Base64 · printable representation of bytes. Decoded bytes may still be binary.",
                     "gzip, zlib, ZIP · one layer, first ZIP entry only, 64 KiB limit.",
                     "PNG, JPEG, GIF, RIFF, PDF, XZ, bzip2 · signature hints only.",
+                    "AES-CBC, AES-CTR, AES-ECB, AES-GCM, AES-CFB, AES-OFB, 3DES-CBC · local decryption with a user-supplied key. Keys stay in memory. Padding is checked; CBC, ECB and 3DES fall back to no padding with a warning.",
                     "Score · 2 means a known file prefix, 1 plausible Unicode, 0 unknown. No score verifies the message or implies encryption."
                 )) if(line.contains(query,true)) Text(line,color=Palette.ink,modifier=Modifier.padding(vertical=9.dp))
             } else if(busy) Text("Replaying recorded channel…",color=accent)
@@ -335,7 +341,26 @@ private fun BinaryLab(accent: Color, close: () -> Unit) {
                 Row {
                     LogAction("Inspect",accent,input.isNotBlank()) {output=PagerPayload.labInput(input,mode,charset)}
                     LogAction("Sample",accent) {input="54 65 73 74 20 70 61 67 65";mode="Detect";charset="Auto";output=PagerPayload.labInput(input,mode,charset)}
-                    LogAction("Clear",accent) {input="";mode="Detect";output=""}
+                    LogAction(if(decryptOpen)"Hide decrypt" else "Decrypt",accent,mode!="POCSAG") {decryptOpen=!decryptOpen;output=""}
+                    LogAction("Clear",accent) {input="";mode="Detect";cipherKey="";cipherIv="";decryptOpen=false;output=""}
+                }
+                if(decryptOpen && mode!="POCSAG") {
+                    Text("Local decryption · uses the selected input mode. Key stays in memory.",color=Palette.muted,fontSize=13.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        for(c in PagerCipher.MODES) LogAction(if(c==algorithm)"✓ $c" else c,accent) {algorithm=c;output=""}
+                    }
+                    OutlinedTextField(value=cipherKey,onValueChange={cipherKey=it.take(256);output=""},
+                        modifier=Modifier.fillMaxWidth(),singleLine=true,textStyle=TextStyle(color=Palette.ink),
+                        label={Text("Key · hex or Base64",color=accent)})
+                    OutlinedTextField(value=cipherIv,onValueChange={cipherIv=it.take(128);output=""},
+                        modifier=Modifier.fillMaxWidth(),singleLine=true,textStyle=TextStyle(color=Palette.ink),
+                        label={Text(if(algorithm=="AES-ECB") "IV · not used for ECB" else "IV / nonce · hex or Base64 · empty = zero",color=accent)})
+                    Row {
+                        LogAction("Run decrypt",accent,input.isNotBlank()&&cipherKey.isNotBlank()) {
+                            output=PagerPayload.labDecrypt(input,mode,charset,algorithm,cipherKey,cipherIv)
+                        }
+                        LogAction("Clear key",accent,cipherKey.isNotBlank()||cipherIv.isNotBlank()) {cipherKey="";cipherIv="";output=""}
+                    }
                 }
                 if(output.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(output,color=Palette.ink,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,fontSize=12.sp,modifier=Modifier.horizontalScroll(rememberScrollState()))

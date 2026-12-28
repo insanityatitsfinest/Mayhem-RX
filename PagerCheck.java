@@ -1,7 +1,20 @@
 import com.rocketgod.mayhem.core.pager.PagerText;
 import com.rocketgod.mayhem.core.pager.Ambient;
 import com.rocketgod.mayhem.core.pager.PagerPayload;
+import com.rocketgod.mayhem.core.pager.PagerCipher;
+import java.util.Arrays;
+import java.util.Base64;
 public class PagerCheck {
+    static byte[] hex(String s) {
+        byte[] out = new byte[s.length()/2];
+        for (int i=0; i<out.length; i++) out[i] = (byte)Integer.parseInt(s.substring(2*i,2*i+2),16);
+        return out;
+    }
+    static String hexOut(byte[] b) {
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(String.format("%02X", x & 255));
+        return s.toString();
+    }
     static int[] pack(String s) {
         int[] words = new int[(s.length()*7+19)/20];
         for (int p=0; p<s.length()*7; ++p)
@@ -12,7 +25,7 @@ public class PagerCheck {
         String actual = PagerText.read(words, words.length, num);
         if (!expected.equals(actual)) throw new AssertionError(actual);
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         if(!PagerPayload.detect("010203 000000 123456 1FFFFF").equals("FLEX") ||
            !PagerPayload.detect("DEADBEEF").equals("Hex") || !PagerPayload.detect("000000 123456").startsWith("Choose") ||
            !PagerPayload.labInput("SGVsbG8=","Detect","Auto").contains("Hello"))throw new AssertionError("Detection");
@@ -76,6 +89,43 @@ public class PagerCheck {
             !PagerPayload.inspect("old info\n\nOriginal\nSGVsbG8=",false).contains("Hello") ||
             !PagerPayload.logLine("FLEX 6400 frame CAP 0000000012 BIN: 0C6548 037B63").contains("Hello"))
             throw new AssertionError("record handling");
+        byte[] aesKey = hex("2b7e151628aed2a6abf7158809cf4f3c");
+        PagerCipher.Result nist = PagerCipher.decrypt(hex("3ad77bb40d7a3660a89ecaf32466ef97"), "AES-ECB", aesKey, new byte[0]);
+        if (!Arrays.equals(nist.bytes, hex("6bc1bee22e409f96e93d7e117393172a"))) throw new AssertionError("AES ECB vector");
+        byte[] key16 = hex("00112233445566778899AABBCCDDEEFF"), iv16 = hex("0F1E2D3C4B5A69788796A5B4C3D2E1F0");
+        byte[] key24 = hex("00112233445566778899AABBCCDDEEFF0102030405060708"), iv8 = hex("0F1E2D3C4B5A6978");
+        byte[] plain = "Secret page: meet at 9".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (String cipherMode : new String[]{"AES-CBC","AES-CTR","AES-ECB","AES-GCM","AES-CFB","AES-OFB"}) {
+            byte[] iv = cipherMode.equals("AES-ECB") ? new byte[0] : (cipherMode.equals("AES-GCM") ? hex("0102030405060708090A0B0C") : iv16);
+            PagerCipher.Result e = PagerCipher.encrypt(plain, cipherMode, key16, iv);
+            PagerCipher.Result d = PagerCipher.decrypt(e.bytes, cipherMode, key16, iv);
+            if (!Arrays.equals(plain, d.bytes)) throw new AssertionError("cipher " + cipherMode);
+        }
+        try {
+            PagerCipher.encrypt(plain, "AES-GCM", key16, new byte[0]);
+            throw new AssertionError("GCM encryption accepted an empty nonce");
+        } catch (IllegalArgumentException ex) {
+            if (!ex.getMessage().contains("explicit")) throw new AssertionError("GCM nonce message");
+        }
+        PagerCipher.Result triple = PagerCipher.encrypt(plain, "3DES-CBC", key24, iv8);
+        if (!Arrays.equals(plain, PagerCipher.decrypt(triple.bytes, "3DES-CBC", key24, iv8).bytes)) throw new AssertionError("3DES");
+        PagerCipher.Result triple2 = PagerCipher.encrypt(plain, "3DES-CBC", key16, iv8);
+        if (!Arrays.equals(plain, PagerCipher.decrypt(triple2.bytes, "3DES-CBC", key16, iv8).bytes)) throw new AssertionError("2-key 3DES");
+        PagerCipher.Result enc = PagerCipher.encrypt(plain, "AES-CBC", key16, iv16);
+        String dec = PagerPayload.labDecrypt(hexOut(enc.bytes), "Hex", "Auto", "AES-CBC", hexOut(key16), hexOut(iv16));
+        if (!dec.contains("Secret page: meet at 9") || !dec.contains("Decrypted · AES-128-CBC")) throw new AssertionError("lab decrypt");
+        String b64key = Base64.getEncoder().encodeToString(key16);
+        if (!PagerPayload.labDecrypt(Base64.getEncoder().encodeToString(enc.bytes), "Base64", "Auto", "AES-CBC", b64key, Base64.getEncoder().encodeToString(iv16)).contains("Secret page"))
+            throw new AssertionError("lab decrypt base64");
+        if (!PagerPayload.labDecrypt(hexOut(enc.bytes), "Detect", "Auto", "AES-CBC", hexOut(key16), hexOut(iv16)).contains("Secret page"))
+            throw new AssertionError("lab decrypt detect");
+        String wrong = PagerPayload.labDecrypt(hexOut(enc.bytes), "Hex", "Auto", "AES-CBC", hexOut(hex("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF")), hexOut(iv16));
+        if (wrong.contains("Secret page") || !wrong.contains("Decrypted · AES-128-CBC")) throw new AssertionError("wrong key");
+        if (!PagerPayload.labDecrypt(hexOut(enc.bytes), "Hex", "Auto", "AES-CBC", "", "").contains("Enter a key") ||
+            !PagerPayload.labDecrypt(hexOut(enc.bytes), "Hex", "Auto", "AES-CBC", "0011", "").contains("AES needs") ||
+            !PagerPayload.labDecrypt(hexOut(enc.bytes), "Hex", "Auto", "AES-CBC", hexOut(key16), "00").contains("16-byte IV") ||
+            !PagerPayload.labDecrypt("00", "Hex", "Auto", "AES-GCM", hexOut(key16), "").contains("tag")) throw new AssertionError("cipher errors");
+        System.out.println("AES, 3DES and payload decryption checks passed");
         System.out.println("13 record checks passed");
         System.out.println("11 weather checks passed");
         System.out.println("14 payload checks passed");

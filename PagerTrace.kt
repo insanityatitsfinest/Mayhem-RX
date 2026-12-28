@@ -121,7 +121,7 @@ object PagerTrace {
     fun json(selected: List<Entry>, bodies: Boolean): String {
         val aliases = mutableMapOf<Pair<String,Long>, Int>()
         return buildString {
-            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.24\", \"includesContent\":$bodies,\n  \"pages\":[\n")
+            append("{\n  \"format\":\"Mayhem RX pager v1\", \"app\":\"0.25\", \"includesContent\":$bodies,\n  \"pages\":[\n")
             selected.sortedBy { it.id }.forEachIndexed { i,e ->
                 val p = e.page
                 if (i > 0) append(",\n")

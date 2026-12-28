@@ -13,7 +13,7 @@ A receiver can preserve a waveform it cannot interpret. Think of the output as f
 | Symbol decisions | 4-FSK, QPSK, 16-QAM | A hypothesis about the transmitted symbols under specific settings. Noise produces symbols too |
 | Application result | RDS station label, weather chart, decoded amateur text | A protocol-specific result. Validate with framing, checksums or known reference material when available |
 
-Modulation alone cannot establish the encoding, error-correction scheme, interleaver, frame format, codec or message semantics. An encrypted payload remains ciphertext even after perfect symbol recovery. For signals you have permission to record, Capture works independently of payload encryption. Use the system owner's documented receiver with authorized credentials where protected content must be read. The extension adds no key recovery, decryption or automatic collection service.
+Modulation alone cannot establish the encoding, error-correction scheme, interleaver, frame format, codec or message semantics. An encrypted payload remains ciphertext even after perfect symbol recovery. For signals you have permission to record, Capture works independently of payload encryption. Use the system owner's documented receiver with authorized credentials where protected content must be read. The extension adds no key recovery, automatic decryption or collection service. Binary lab can decrypt a payload only when you supply the key and mode.
 
 ## Hardware envelope
 

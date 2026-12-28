@@ -3,9 +3,15 @@ package com.rocketgod.mayhem.core.pager;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.*;
+import java.security.GeneralSecurityException;
+import java.security.InvalidAlgorithmParameterException;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.Arrays;
 import java.util.regex.Pattern;
+import javax.crypto.AEADBadTagException;
+import javax.crypto.IllegalBlockSizeException;
 
 /** Local, bounded conversions. Never substitute a candidate for the original page. */
 public final class PagerPayload {
@@ -229,6 +235,58 @@ public final class PagerPayload {
         if(s.matches("[A-Za-z0-9+/]+={0,2}") && s.length()>=8 && s.length()%4!=1)return "Base64";
         return "Choose the input format manually.";
     }
+    private static byte[] labBytes(String raw,String mode) {
+        String compact=raw.replaceAll("\\s+","");
+        if(compact.isEmpty()||compact.length()>16384)throw new IllegalArgumentException("Enter up to 16384 characters.");
+        if(mode.equals("Base64")) {
+            try { return Base64.getDecoder().decode(compact); }
+            catch(IllegalArgumentException ex){throw new IllegalArgumentException("Invalid input for Base64");}
+        }
+        if(mode.equals("FLEX")) {
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            String[] words=raw.trim().split("\\s+");
+            int acc=0,n=0,last=0;
+            for(String word:words) {
+                if(!WORD.matcher(word).matches())throw new IllegalArgumentException("Use six-digit FLEX words without headers.");
+                last=Integer.parseInt(word,16);
+                acc|=last<<n;n+=21;
+                while(n>=8){out.write(acc&255);acc>>>=8;n-=8;}
+            }
+            int bits=flexBits(words.length,last,8,false);
+            if(bits<=0||bits%8!=0)throw new IllegalArgumentException("No byte boundary. Use a complete 8-bit FLEX message.");
+            return Arrays.copyOf(out.toByteArray(),bits/8);
+        }
+        if(!compact.matches("(?:[a-fA-F0-9]{2})+"))throw new IllegalArgumentException("Use pairs of hex digits.");
+        byte[] b=new byte[compact.length()/2];
+        for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(compact.substring(2*i,2*i+2),16);
+        return b;
+    }
+    private static byte[] cipherBytes(String value,boolean required) {
+        String s=value==null?"":value.trim();
+        if(s.isEmpty()) {
+            if(required)throw new IllegalArgumentException("Enter a key in hex or Base64.");
+            return new byte[0];
+        }
+        boolean base64=s.regionMatches(true,0,"b64:",0,4)||s.regionMatches(true,0,"base64:",0,7);
+        if(base64) s=s.substring(s.indexOf(':')+1).trim();
+        if(base64&&s.isEmpty()) {
+            if(required)throw new IllegalArgumentException("Enter a key in hex or Base64.");
+            return new byte[0];
+        }
+        if(!base64) {
+            String h=s.replaceAll("[\\s:,]","");
+            if(h.matches("[0-9A-Fa-f]+")) {
+                if(h.length()%2!=0)throw new IllegalArgumentException("Hex key or IV needs an even number of digits.");
+                byte[] out=new byte[h.length()/2];
+                for(int i=0;i<out.length;i++)out[i]=(byte)Integer.parseInt(h.substring(2*i,2*i+2),16);
+                return out;
+            }
+        }
+        try {
+            String b=s.replaceAll("\\s+","").replace('-','+').replace('_','/');
+            return Base64.getDecoder().decode(b);
+        } catch(IllegalArgumentException ex){throw new IllegalArgumentException("Key and IV must be hex or Base64.");}
+    }
     public static String labInput(String raw,String mode,String charset) {
         if(mode.equals("Detect")) {
             mode=detect(raw);
@@ -236,31 +294,38 @@ public final class PagerPayload {
             return "Detected "+mode+" · check input mode if unexpected\n"+labInput(raw,mode,charset);
         }
         if(mode.equals("POCSAG"))return PagerText.numericReview(raw);
-        String compact=raw.replaceAll("\\s+","");
-        if(compact.isEmpty()||compact.length()>16384)return "Enter up to 16384 characters.";
-        try {
-            if(mode.equals("Base64"))return lab(Base64.getDecoder().decode(compact),charset);
-            if(mode.equals("FLEX")) {
-                ByteArrayOutputStream out=new ByteArrayOutputStream();
-                String[] words=raw.trim().split("\\s+");
-                int acc=0,n=0,last=0;
-                for(String word:words) {
-                    if(!WORD.matcher(word).matches())return "Use six-digit FLEX words without headers.";
-                    last=Integer.parseInt(word,16);
-                    acc|=last<<n;n+=21;
-                    while(n>=8){out.write(acc&255);acc>>>=8;n-=8;}
-                }
-                int bits=flexBits(words.length,last,8,false);
-                if(bits<=0||bits%8!=0)return "No byte boundary. Use a complete 8-bit FLEX message.";
-                return lab(Arrays.copyOf(out.toByteArray(),bits/8),charset);
-            }
-            if(!compact.matches("(?:[a-fA-F0-9]{2})+"))return "Use pairs of hex digits.";
-            byte[] b=new byte[compact.length()/2];
-            for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(compact.substring(2*i,2*i+2),16);
-            return lab(b,charset);
-        } catch(IllegalArgumentException ex){return "Invalid input for "+mode;}
+        try { return lab(labBytes(raw,mode),charset); }
+        catch(IllegalArgumentException ex){return ex.getMessage();}
     }
-    public static String lab(byte[] original,String charset) {
+    public static String labDecrypt(String raw,String mode,String charset,String algorithm,String keyText,String ivText) {
+        if(mode.equals("POCSAG"))return "POCSAG mode has no byte payload to decrypt.";
+        String inputMode=mode;
+        if(inputMode.equals("Detect")) {
+            inputMode=detect(raw);
+            if(!inputMode.equals("Hex") && !inputMode.equals("FLEX") && !inputMode.equals("Base64"))
+                return inputMode.isEmpty()?"Paste ciphertext first.":inputMode;
+        }
+        try {
+            byte[] key=cipherBytes(keyText,true);
+            byte[] iv=cipherBytes(ivText,false);
+            byte[] data=labBytes(raw,inputMode);
+            PagerCipher.Result result=PagerCipher.decrypt(data,algorithm,key,iv);
+            return lab(result.bytes,charset,"Decrypted · "+result.note+"\n");
+        } catch(AEADBadTagException ex) {
+            return "GCM tag check failed. Check key, IV/nonce and input.";
+        } catch(GeneralSecurityException ex) {
+            if(ex instanceof NoSuchAlgorithmException)return "Cipher mode is not available on this device.";
+            if(ex instanceof InvalidKeyException)return "Invalid key for this cipher mode.";
+            if(ex instanceof InvalidAlgorithmParameterException)return "Invalid IV/nonce for this cipher mode.";
+            if(ex instanceof IllegalBlockSizeException)return "Ciphertext length does not fit this cipher mode.";
+            return "Decrypt failed. Check key, IV/nonce, mode and input.";
+        } catch(IllegalArgumentException ex) {
+            String message=ex.getMessage();
+            return message==null||message.isEmpty()?"Check key, IV/nonce, mode and input.":message;
+        }
+    }
+    public static String lab(byte[] original,String charset) { return lab(original,charset,""); }
+    private static String lab(byte[] original,String charset,String prefix) {
         if(original.length==0)return "Empty payload";
         byte[] b=original;
         String kind=prefix(b,31,139)?"gzip":prefix(b,80,75,3,4)?"ZIP":
@@ -291,7 +356,7 @@ public final class PagerPayload {
         int score=0;
         if(!sig.isEmpty())score=2;
         else if(t!=null && PagerText.readable(t,false))score=1;
-        StringBuilder s=new StringBuilder(original.length+" input bytes\n"+note);
+        StringBuilder s=new StringBuilder(prefix).append(original.length+" input bytes\n"+note);
         s.append(score==2?"2/2 · "+sig+" signature only":score==1?"1/2 · plausible Unicode":"0/2 · opaque data · format unknown");
         if(!charset.equals("Auto")){
             try{t=Charset.forName(charset).newDecoder().decode(ByteBuffer.wrap(b)).toString();}

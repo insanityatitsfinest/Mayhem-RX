@@ -1,4 +1,8 @@
-# Mayhem RX 0.24 • Android Audio extension
+# Mayhem RX 0.25 • Android Audio extension
+
+## Pager 0.25
+
+Binary lab adds local AES and 3DES decryption. Enter the key and IV/nonce as hex or Base64. Supported modes: AES-128/192/256 CBC, CTR, ECB, GCM, CFB and OFB, plus 3DES-CBC. CBC, ECB and 3DES check PKCS#7 padding and fall back to no padding with a warning when the check fails. GCM encryption requires an explicit nonce. Keys stay in memory and are not included in output. This tool uses a key you supply. It does not recover keys, guess algorithms or decrypt FLEX Secure pages automatically. Secure page bodies stay excluded from IQ archives and JSON exports.
 
 ## Devices 0.24
 
