@@ -1,0 +1,106 @@
+name: RX 0.25 branch verification
+on:
+  push:
+    branches: [build/rx-025-e54d4ff]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: e54d4ffc7c6c03c20541a1977a179820b12e3d62
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash build.sh
+      - name: Verify APK signature and package
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --verbose --print-certs Mayhem-RX-0.25.apk
+          "$(dirname "$tools")/aapt" dump badging Mayhem-RX-0.25.apk | grep "^package: name='com.rocketgod.mayhem.rx'"
+          sha256sum Mayhem-RX-0.25.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mayhem-RX-0.25
+          path: Mayhem-RX-0.25.apk
+          if-no-files-found: error
+
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: e54d4ffc7c6c03c20541a1977a179820b12e3d62
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mayhem-RX-0.25
+      - name: Allow runner access to its virtual Android device
+        run: |
+          sudo chown "$USER" /dev/kvm
+      - name: Start Android 14 and check the finder
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager 'system-images;android-34;google_apis;x86_64' 'emulator' 'platform-tools'
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          export ANDROID_USER_HOME="$HOME/.android"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n rx -k 'system-images;android-34;google_apis;x86_64' -f
+          find "$HOME" -name rx.ini -print
+          if [ ! -f "$ANDROID_AVD_HOME/rx.ini" ]; then
+            avdfile=$(find "$HOME" -name rx.ini -print -quit)
+            test -n "$avdfile"
+            export ANDROID_AVD_HOME="$(dirname "$avdfile")"
+          fi
+          emulator -list-avds | grep -w rx
+          emulator -avd rx -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot > /tmp/emulator.log 2>&1 &
+          timeout 70 adb wait-for-device || { tail -50 /tmp/emulator.log; exit 1; }
+          for i in {1..80}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 checks/navigation.py || { adb logcat -d -b crash | tail -70; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: navigation-screens
+          path: evidence
+  pager:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: e54d4ffc7c6c03c20541a1977a179820b12e3d62
+      - run: |
+          git init -q mobile
+          git -C mobile fetch --depth=1 https://github.com/RocketGod-git/mayhem-mobile.git 62962dcb16894976fddf66e43e3dd9d6513c1195
+          git -C mobile checkout -q --detach FETCH_HEAD
+          git -C mobile apply "$PWD/pager.patch"
+          mkdir classes
+          javac -d classes PagerText.java Ambient.java PagerCipher.java PagerPayload.java PagerCheck.java
+          java -cp classes PagerCheck
+          src=mobile/app/src/main/java/com/rocketgod/mayhem/core/pager
+          kotlinc -cp classes "$src"/{FskClock,PagerBch,PagerPage,PocsagDecoder,FlexDecoder,PagerChannelRx}.kt PagerClip.kt PagerTrace.kt checks/PagerIntegration.kt -include-runtime -d test.jar
+          java -cp classes:test.jar PagerIntegrationKt
+          python3 -c 'import json; data=json.load(open("trace-test.json")); assert len(data["pages"])==2 and data["pages"][0]["baud"]==3200'
+          git -C mobile apply --whitespace=nowarn "$PWD/devices.patch"
+          radio=mobile/app/src/main/java/com/rocketgod/mayhem/core/r433
+          bash native/build.sh "$PWD"
+          javac -d classes native/RxSensors.java
+          kotlinc -cp classes native/Published.kt "$radio"/{Bits,Device}.kt SensorExtras.kt checks/DeviceIntegration.kt -include-runtime -d devices.jar
+          java -Djava.library.path=host -cp classes:devices.jar com.rocketgod.mayhem.core.r433.DeviceIntegrationKt
