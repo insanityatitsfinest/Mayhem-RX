@@ -16,10 +16,10 @@ public class NativeCheck {
         if (id==399) require(Math.abs((Double)rx.frames.get(0).get("volume_m3")-629.1)<0.001);
         if (repeats > 1) {
             byte[] mismatch = bytes.clone();
-            mismatch[6] ^= 1;
+            mismatch[id==412 ? 3 : 6] ^= 1;
             require(new RxSensors().read(id,repeats,sizes,new int[repeats],mismatch)<=0);
         }
-        for (int i=0; i<repeats; i++) bytes[i*128+6] ^= 128;
+        for (int i=0; i<repeats; i++) bytes[i*128+(id==412 ? 3 : 6)] ^= 128;
         rx = new RxSensors();
         require(rx.read(id, repeats, sizes, new int[repeats], bytes)<=0 && rx.frames.isEmpty());
     }
@@ -44,6 +44,16 @@ public class NativeCheck {
             encoded.append(String.format("%04x",v));
         }
         packet(405,encoded.toString(),168,1,"Schrader-FSK");
+        packet(391,"aaa656595a65aa999999a9a6a59a5565",128,1,"PowerSmart-Remote");
+        packet(401,"2dd408425554544f4e540d0b1a",104,1,"Malibu-SurfBand");
+        packet(407,"aa95565956665556595a65666965555556",136,2,"ValveCap-Solar");
+        packet(408,"575401020304051d00500050005000500050005000000000ce90",208,1,"ThermoMaven-WTP");
+        packet(409,"aacb8981c480040ac09d12",88,1,"Davis-VantagePro2");
+        packet(410,"bf27abfb7e893e20",60,1,"Davis-VantagePro1");
+        packet(412,"3280cb532a",40,3,"Vocoo-6202");
+        packet(421,"eeddff7700bff9ff",64,3,"TFA-303252");
+        packet(423,"5696a5aa56595a65659a696555556599a95a",144,1,"Careud-M3BWI");
+        packet(425,"a99a6999a95aa596a9966995955aa99a80",130,2,"Telco-Remote");
         System.out.println("Native checks passed");
     }
 }

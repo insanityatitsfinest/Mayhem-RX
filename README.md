@@ -8,7 +8,7 @@ Adds 14 receive-only decoders using [rtl_433 source](https://github.com/merbanan
 - Tires include Schrader FSK, solar valve caps and Careud U901-T/M3-B-WI.
 - Other devices include Baylan UM-1, Power Smart blinds, Telco awnings, Malibu Surf Band and First Alert OneLink. OneLink is experimental telemetry only. Never rely on this app for smoke or carbon monoxide warnings.
 
-Frequency hints are variant-specific. Reception depends on tuning, signal quality and channel bandwidth. The Davis decoder can read packets on the current channel and does not follow a hopping sequence. A matching checksum or repeated message does not guarantee accuracy. NativeCheck tests input bounds and zero data for all 14, and positive and damaged frames for four. No live RF validation is implied.
+Frequency hints are variant-specific. Reception depends on tuning, signal quality and channel bandwidth. The Davis decoder can read packets on the current channel and does not follow a hopping sequence. A matching checksum or repeated message does not guarantee accuracy. NativeCheck tests input bounds and zero data for all 14, and positive and damaged frames for all 14. No live RF validation is implied.
 
 ## Devices 0.22
 
