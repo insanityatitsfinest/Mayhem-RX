@@ -161,6 +161,7 @@ class TestRunTest {
         val c = b.copy(test = "C", marauderOn = true, marauderVersion = "v1.22", marauderSeconds = 3590)
         assertEquals(Result.PASS, judge(c).result)
         assertEquals(Result.FAIL, judge(c.copy(marauderDrops = 1)).result)
+        assertEquals(Result.FAIL, judge(c.copy(marauderSeconds = 2000)).result)
         assertEquals(Result.UNFAIR, judge(c.copy(marauderOn = false, marauderVersion = "", marauderSeconds = 0)).result)
     }
 

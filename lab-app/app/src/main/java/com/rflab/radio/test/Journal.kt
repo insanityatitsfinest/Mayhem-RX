@@ -120,6 +120,7 @@ fun judge(j: Journal): Verdict {
     if (t.marauder) {
         if (j.marauderVersion.isEmpty() && j.marauderSeconds == 0) return Verdict(if (bad.isEmpty()) Result.UNFAIR else Result.FAIL, bad + "The Marauder never answered.")
         if (j.marauderDrops > 0) bad += "The Marauder dropped off ${times(j.marauderDrops)}."
+        if (j.marauderSeconds < j.seconds * 95 / 100) bad += "The Marauder only listened for ${minutes(j.marauderSeconds)} of ${minutes(j.seconds)}."
         if (j.ended == Ended.DONE && !j.marauderOn) bad += "The Marauder wasn't listening at the end."
     }
     val allowed = if (t == TestKind.A) 0 else maxOf(1, j.seconds / 600)
