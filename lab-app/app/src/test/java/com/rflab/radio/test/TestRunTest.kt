@@ -164,6 +164,11 @@ class TestRunTest {
         assertEquals(Result.UNFAIR, judge(c.copy(marauderOn = false, marauderVersion = "", marauderSeconds = 0)).result)
     }
 
+    @Test fun aPhoneWithoutRoomDoesNotCount() {
+        val b = Journal("x", "B", 0, "p", "a", "v", ended = Ended.FAILED, why = PHONE_FULL, seconds = 20, storageMbDropped = 3)
+        assertEquals(Verdict(Result.UNFAIR, listOf(PHONE_FULL)), judge(b))
+    }
+
     @Test fun theJournalSurvivesStorage() {
         val j = Journal("x", "B", 5, "p", "a", "v", ended = Ended.KILLED, lostTimes = 2, tempMaxC = 41.5, events = listOf(Event(3, "Hi.")))
         assertEquals(j, Journal.fromJson(j.toJson()))

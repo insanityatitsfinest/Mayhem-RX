@@ -29,6 +29,9 @@ private val VERSION = Regex("(?:ESP32 Marauder)?\\s*(v\\d+\\.\\d+(?:\\.\\d+)?)\\
 /** A line of its help, or its start-up banner. The echo of our own command ("#help") matches neither. */
 private val MARAUDER_SAYS = Regex("^(?:> ?)*\\s*(?:sniffbeacon\\b|stopscan\\b)|ESP32 Marauder")
 
+/** The first words of an ESP32 that has just restarted. A restart ends the scan, but the board would go on answering. */
+private val RESTARTED = Regex("^rst:0x")
+
 internal fun parseBeacon(line: String): Heard? {
     val m = BEACON.find(line.trimEnd()) ?: return null
     val (dbm, channel, mac, essid) = m.destructured
@@ -121,6 +124,7 @@ class Marauder internal constructor(private val link: UsbLink, private val ticke
                     listener.onAlive()
                     VERSION.matchEntire(text)?.let { version = it.groupValues[1] }
                     if (confirmed == 0L && MARAUDER_SAYS.containsMatchIn(text)) confirmed = maxOf(time, 1)
+                    if (sniffing && RESTARTED.containsMatchIn(text)) return End.Gone("The Marauder restarted by itself.")
                     if (sniffing) parseBeacon(text)?.let(listener::onHeard)
                 }
             } else {

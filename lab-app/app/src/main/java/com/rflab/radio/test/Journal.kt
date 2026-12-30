@@ -1,5 +1,6 @@
 package com.rflab.radio.test
 
+import com.rflab.radio.core.PHONE_FULL
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -111,7 +112,8 @@ fun judge(j: Journal): Verdict {
         Ended.RUNNING -> return Verdict(Result.UNFAIR, listOf("The test is still running."))
         Ended.STOPPED -> return Verdict(Result.UNFAIR, listOf("You stopped it after ${minutes(j.seconds)}."))
         Ended.KILLED -> bad += "Android stopped the app after ${minutes(j.seconds)}." + if (j.why.isEmpty()) "" else " ${j.why}"
-        Ended.FAILED -> if (j.seconds < 1) return Verdict(Result.UNFAIR, listOf(j.why.ifEmpty { "It didn't start." })) else bad += j.why.ifEmpty { "It ended after ${minutes(j.seconds)}." }
+        // A phone that is short of room says nothing about whether it keeps up
+        Ended.FAILED -> if (j.seconds < 1 || j.why == PHONE_FULL) return Verdict(Result.UNFAIR, listOf(j.why.ifEmpty { "It didn't start." })) else bad += j.why.ifEmpty { "It ended after ${minutes(j.seconds)}." }
         Ended.DONE -> if (!j.hackrfOn) bad += "The HackRF wasn't recording at the end."
     }
     if (j.hackrfDrops > 0) bad += "The HackRF dropped off ${times(j.hackrfDrops)}."

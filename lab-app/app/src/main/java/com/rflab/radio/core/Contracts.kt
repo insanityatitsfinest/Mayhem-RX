@@ -55,6 +55,9 @@ interface ListeningBoard {
 /** One GPS fix. [wallMs] is milliseconds since 1970, [nanos] System.nanoTime() of the same moment. */
 data class Fix(val lat: Double, val lon: Double, val accuracyM: Float, val wallMs: Long, val nanos: Long)
 
+/** The [IqRecorder.problem] that is about how full the phone is, not about how well it keeps up. */
+const val PHONE_FULL = "Saving stopped because the phone has less than 2 GB free."
+
 /** Takes samples off the radio's thread and writes them. Made once per test, and told about every start and end of the radio. */
 interface IqRecorder : IqListener {
     /** The radio ended. Finishes the file being written. */

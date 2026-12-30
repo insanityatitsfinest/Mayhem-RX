@@ -3,6 +3,7 @@ package com.rflab.radio.rec
 import com.rflab.radio.core.BoardInfo
 import com.rflab.radio.core.Fix
 import com.rflab.radio.core.IqRecorder
+import com.rflab.radio.core.PHONE_FULL
 import com.rflab.radio.core.RadioConfig
 import java.io.File
 import java.io.FileOutputStream
@@ -253,7 +254,7 @@ class Recorder(
         try {
             folder.mkdirs()
             if (freeBytes() - n < SPARE) {
-                trouble = "Saving stopped because the phone has less than 2 GB free."
+                trouble = PHONE_FULL
                 return false
             }
             val out = part.out ?: run {

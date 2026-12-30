@@ -138,6 +138,18 @@ class MarauderTest {
         assertTrue(link.closed)
     }
 
+    @Test fun aBoardThatRestartsWhileListeningHasDroppedOff() {
+        marauder()
+        val next = link.serialIn
+        var told = false
+        link.serialIn = {
+            if (!told && link.ticker.ms >= 3000) { told = true; says("rst:0xc (SW_CPU_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n") }
+            if (link.ticker.ms >= 20_000) board.stop()
+            next()
+        }
+        assertEquals(End.Gone("The Marauder restarted by itself."), board.run(log))
+    }
+
     @Test fun stopBeforeRun() {
         board.stop()
         assertEquals(End.Stopped, board.run(log))

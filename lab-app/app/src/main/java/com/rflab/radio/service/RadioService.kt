@@ -33,8 +33,15 @@ class RadioService : Service() {
     private var run: TestRun? = null
     private var wake: PowerManager.WakeLock? = null
     private var gps: LocationManager? = null
-    private val onFix = LocationListener { l: Location ->
-        run?.onFix(Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 1e6f, l.time, System.nanoTime() - (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos)))
+    // Not a lambda: on Android 10 the other three have no body of their own, and calling one would crash the app
+    private val onFix = object : LocationListener {
+        override fun onLocationChanged(l: Location) {
+            run?.onFix(Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 1e6f, l.time, System.nanoTime() - (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos)))
+        }
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+        @Deprecated("Only Android 10 calls it")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
 
     override fun onBind(i: Intent?): IBinder? = null
