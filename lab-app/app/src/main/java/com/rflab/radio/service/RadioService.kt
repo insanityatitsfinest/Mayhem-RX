@@ -113,7 +113,11 @@ class RadioService : Service() {
         val end = r.finish()
         Journals.save(this, end)
         // Only now: until everything is let go of, another Start would do nothing
-        Handler(Looper.getMainLooper()).post { leave(); _live.value = end }
+        Handler(Looper.getMainLooper()).post {
+            leave()
+            if (end.ended == Ended.FAILED) _trouble.value = "Test ${kind.id} ended. ${end.why}"
+            _live.value = end
+        }
     }
 
     private fun line(j: Journal, kind: TestKind): String {

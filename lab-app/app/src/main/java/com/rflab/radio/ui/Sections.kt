@@ -193,7 +193,7 @@ fun RunningCard(onStop: () -> Unit) {
             },
         )
         val lost = j.lostTimes?.toString() ?: "not counted by this board's firmware"
-        Body("Times samples were lost: $lost. Samples that arrived: ${percentText(j.arrivedPerMille)}.")
+        if (j.seconds > 0) Body("Times samples were lost: $lost. Samples that arrived: ${percentText(j.arrivedPerMille)}.")
         if (kind.marauder) Body("Marauder: ${marauderWords(j)}. Networks heard: ${j.networksHeard}.")
         if (kind.screenOff) {
             Body("Keep the screen off. This test only counts with the screen off.")
