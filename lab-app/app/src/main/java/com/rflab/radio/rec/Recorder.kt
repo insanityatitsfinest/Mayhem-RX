@@ -24,7 +24,7 @@ private const val CHUNK = 1 shl 16
 
 /**
  * Writes what a radio hears into [folder], as files the lab's dashboard reads: parts of [partSeconds], each with a side file, only the newest
- * [keepParts] whole ones kept (0: all). [private] is where the track goes. The radio's thread only copies into a pool of [poolBytes]; a writer
+ * [keepParts] kept (0: all). [private] is where the track goes. The radio's thread only copies into a pool of [poolBytes]; a writer
  * thread does everything with the disk. Positions below are bytes that arrived since onStart, dropped ones included.
  */
 class Recorder(
@@ -93,7 +93,7 @@ class Recorder(
     override val problem: String? get() = trouble
 
     private val track = Track(private, nanos)
-    private val whole = ArrayDeque<File>()  // the writer's own: whole parts of this recorder, oldest first
+    private val saved = ArrayDeque<File>()  // the writer's own: parts of this recorder, oldest first
     private val random = SecureRandom()
     private val writer: Thread
 
@@ -377,14 +377,13 @@ class Recorder(
             file.name, a, a + (n * 1e9 / rate).toLong() + (here * 1e9 / rate).toLong(), startMs / 1000, mhz,
             "$serial||$gain${if (rate == 2_000_000) "" else "|" + rateG(rate)}|phone",
         )
-        if (complete) {
-            whole.addLast(file)
-            while (keepParts > 0 && whole.size > keepParts) {
-                val old = whole.removeFirst()
-                old.delete()
-                File(folder, old.name + ".json").delete()
-                track.drop(old.name)
-            }
+        // Parts cut short count too: a cable that keeps dropping out would fill the phone with them
+        saved.addLast(file)
+        while (keepParts > 0 && saved.size > keepParts) {
+            val old = saved.removeFirst()
+            old.delete()
+            File(folder, old.name + ".json").delete()
+            track.drop(old.name)
         }
     }
 
