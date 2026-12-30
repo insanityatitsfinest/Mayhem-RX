@@ -173,7 +173,8 @@ fun RfLabScreen() {
         gpsOn = on
         prefs.edit().putBoolean(KEY_GPS, on).apply()
     }
-    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val granted = RadioService.allowed(context, Manifest.permission.ACCESS_FINE_LOCATION)
         setGps(granted)
         gpsNote = if (granted) "" else "Precise location wasn't allowed, so GPS stays off."
     }
@@ -184,7 +185,8 @@ fun RfLabScreen() {
         when {
             !want -> setGps(false)
             RadioService.allowed(context, Manifest.permission.ACCESS_FINE_LOCATION) -> setGps(true)
-            else -> askLocation.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            // Android 12 can ignore a request for the precise one alone
+            else -> askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
     val onBattery: () -> Unit = {

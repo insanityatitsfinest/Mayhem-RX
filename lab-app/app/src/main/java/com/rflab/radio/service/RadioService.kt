@@ -103,11 +103,10 @@ class RadioService : Service() {
         } catch (e: Exception) {
             r.fail("The app had a problem: ${e.javaClass.simpleName}.")
         }
-        _live.value = r.snapshot()
         val end = r.finish()
         Journals.save(this, end)
-        _live.value = end
-        Handler(Looper.getMainLooper()).post { leave() }
+        // Only now: until everything is let go of, another Start would do nothing
+        Handler(Looper.getMainLooper()).post { leave(); _live.value = end }
     }
 
     private fun line(j: Journal, kind: TestKind): String {

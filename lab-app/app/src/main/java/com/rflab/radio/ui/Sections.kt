@@ -113,7 +113,7 @@ fun PluggedCard(plugged: List<Plugged>, onAllow: (Plugged) -> Unit) {
                     if (p.hasPermission) {
                         Body("Ready.")
                     } else {
-                        Body("The app needs your OK to use it.")
+                        Body("The app needs your OK to use it. Check the box that says always, so it can start again by itself if the cable slips.")
                         BigButton("Allow", onClick = { onAllow(p) })
                     }
                 Kind.SERIAL_UNKNOWN -> Body("This app doesn't know what it is. This test version doesn't use it.")

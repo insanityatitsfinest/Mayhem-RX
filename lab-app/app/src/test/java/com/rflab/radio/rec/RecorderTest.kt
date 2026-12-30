@@ -68,7 +68,7 @@ class RecorderTest {
         assertTrue(global(files[0]).isNull("rflab:lost_samples"))          // the board never counted
     }
 
-    @Test fun keepsOnlyTheNewestWholeOnesOfItsOwn() {
+    @Test fun keepsOnlyTheNewestOfItsOwn() {
         val other = File(folder, "someone_else.cs8").apply { writeText("ab") }
         val data = bytes(part * 4 + 10_000)
         val r = recorder(keep = 2)
@@ -78,8 +78,8 @@ class RecorderTest {
         r.close()
         assertTrue(other.delete())
         val files = inOrder(data)
-        assertArrayEquals(data.copyOfRange(part * 2, data.size), files.map { it.readBytes() }.reduce(ByteArray::plus))
-        assertEquals(3, folder.listFiles()!!.count { it.name.endsWith(".json") })
+        assertArrayEquals(data.copyOfRange(part * 3, data.size), files.map { it.readBytes() }.reduce(ByteArray::plus))
+        assertEquals(2, folder.listFiles()!!.count { it.name.endsWith(".json") })
         val rows = private.listFiles()!!.single().readLines().map(::JSONObject)
         assertEquals(files.map { it.name }.toSet(), rows.map { it.getString("key") }.toSet())
         assertEquals("1b7f||lna 16, vga 20|200000|phone", rows[0].getString("gear"))
@@ -166,7 +166,7 @@ class RecorderTest {
     @Test fun startEndStart() {
         val first = bytes(100_000)
         val second = bytes(100_000, 2)
-        val r = recorder(keep = 1)
+        val r = recorder(keep = 2)
         r.onStart(board, config)
         r.feed(first)
         r.onEnd(true)
